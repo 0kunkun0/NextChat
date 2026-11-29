@@ -504,6 +504,45 @@ const en: LocaleType = {
       Never: "Never",
       LastUploadDownload: (uploadAt: string, downloadAt: string) =>
         `[Upload] ${uploadAt}; [Download] ${downloadAt}`,
+      ShrinkVariants: {
+        Title: "Shrink local storage",
+        SubTitle:
+          "Drop all alternative replies, keeping only the one currently shown (display stays the same, but you can no longer switch back)",
+        Confirm:
+          "This deletes every reply variant that is not currently shown. It frees a lot of local space and cannot be undone. Continue?",
+        Nothing: "No reply variants to clean up",
+        Done: (messages: number, removed: number, kb: number) =>
+          `Cleaned ${removed} variants from ${messages} messages, freed about ${kb} KB`,
+      },
+      Orphans: {
+        Title: "Clean orphan cloud chunks",
+        SubTitle:
+          "Delete cloud chunks that are no longer referenced by any conversation (left behind by password changes or deletions)",
+        Confirm:
+          "This scans the chunks of the current backup and deletes the unreferenced ones (no conversation content is touched). Continue?",
+        Running: "Scanning cloud chunks…",
+        Nothing: (scanned: number) =>
+          `Scanned ${scanned} keys, no orphan chunks`,
+        Done: (deleted: number, scanned: number, referenced: number) =>
+          `Deleted ${deleted} orphan chunks (${scanned} keys scanned, ${referenced} still referenced)`,
+        Failed: "Cleanup failed, see console",
+      },
+      Archive: {
+        Title: "Cloud archive",
+        SubTitle:
+          "Export all cloud data into one file; after switching databases you can restore the cloud from it",
+        Export: "Download archive",
+        Restore: "Restore cloud",
+        Exporting: "Fetching cloud data…",
+        ExportDone: "Archive saved",
+        ExportFailed: "Export failed",
+        Restoring: "Overwriting the cloud from the archive…",
+        RestoreConfirm:
+          "This **overwrites** the whole cloud with this archive: conversations that exist only in the cloud will be deleted, and this cannot be undone. Continue?",
+        RestoreDone: "Cloud restored from the archive",
+        RestoreFailed: "Restore failed, see console",
+        InvalidFile: "This file is not a valid archive",
+      },
       ForceFull: {
         Title: "Full sync",
         SubTitle:

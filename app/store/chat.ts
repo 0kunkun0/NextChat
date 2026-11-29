@@ -18,6 +18,7 @@ import { clearBackups } from "../utils/backup";
 import { showToast } from "../components/ui-lib";
 import { collectUploadedAttachments } from "../utils/attachment-rules";
 import { cloneSessionAsCopy } from "../utils/session-clone";
+import { shrinkSessionVariants } from "../utils/variants-shrink";
 import type { TokenUsage } from "../utils/token-usage";
 import {
   DEFAULT_INPUT_TEMPLATE,
@@ -1611,6 +1612,20 @@ export const useChatStore = createPersistStore(
        *
        * 清理后建议再做一次「全量上传」，让云端重新分块 / 计算哈希。
        */
+      /**
+       * 优化本地存储：清掉所有候选回复，只保留当前选中的那份。
+       *
+       * 候选回复都是完整消息快照（含正文/图片），切过多次候选的会话会成倍膨胀。
+       * 消息本体本来就与选中的候选同步，所以显示内容不变，只是不再能切回去。
+       */
+      shrinkVariants() {
+        const { sessions, report } = shrinkSessionVariants(get().sessions);
+        if (report.messages === 0) return report;
+
+        set(() => ({ sessions }));
+        return report;
+      },
+
       repairLocalSessions() {
         const sessions = get().sessions;
         const usedIds = new Set<string>();

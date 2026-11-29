@@ -806,6 +806,94 @@ export function createUpstashClient(
       return out;
     },
 
+    /**
+     * 清理云端孤儿块。
+     *
+     * 什么时候会有孤儿：
+     *   - 换了加密密码 / salt → HMAC 变了，旧块名再也不会被引用；
+     *   - 会话被删（deleteMissing）或从 delta 退回整条布局；
+     *   - 历史上切换过压缩 / 分块大小。
+     *
+     * 做法：列出「当前索引 + 各自的清单」引用到的所有块 key，
+     * 再把本前缀下长得像块（\`-d…\` / \`-m\` / \`-cN\` / \`-n\`）但不在引用集合里的删掉。
+     * 只动当前备份前缀，不会碰别的备份。
+     */
+    async cleanupOrphanChunks(): Promise<{
+      scanned: number;
+      referenced: number;
+      deleted: number;
+    }> {
+      const rawIndex = await this.readIndexRaw();
+      if (!rawIndex) return { scanned: 0, referenced: 0, deleted: 0 };
+
+      let index: RemoteIndex | null = null;
+      try {
+        index = JSON.parse(rawIndex) as RemoteIndex;
+      } catch {
+        return { scanned: 0, referenced: 0, deleted: 0 };
+      }
+
+      const referenced = new Set<string>();
+      const items = [
+        ...(index?.sessions ?? []),
+        ...(index?.stores ?? []),
+      ] as RemoteItem[];
+
+      for (const item of items) {
+        if (!item?.id) continue;
+        const base = index?.sessions?.includes(item)
+          ? sessionKey(item.id)
+          : storeItemKey(item.id);
+
+        if (item.mode === "delta") {
+          referenced.add(deltaManifestKey(base));
+          const manifest = parseDeltaManifest(
+            await this.redisGet(deltaManifestKey(base)).catch(() => null),
+          );
+          for (const hash of manifest?.hashes ?? []) {
+            referenced.add(deltaChunkKey(base, hash));
+          }
+        } else if (item.chunked) {
+          referenced.add(`${base}-n`);
+          for (let i = 0; i < (item.chunks ?? 0); i += 1) {
+            referenced.add(`${base}-c${i}`);
+          }
+        } else {
+          referenced.add(base);
+        }
+      }
+
+      // 长得像块/清单的 key 才参与清理，普通的会话/store key 一律不碰
+      const isChunkLike = (key: string) =>
+        /-d[0-9a-z-]+$/.test(key) ||
+        /-m$/.test(key) ||
+        /-c\d+$/.test(key) ||
+        /-n$/.test(key);
+
+      const scannedKeys = await this.scanKeys(`${storeKey}-`).catch(() => []);
+      const orphans = scannedKeys.filter(
+        (key) => isChunkLike(key) && !referenced.has(key),
+      );
+
+      if (orphans.length > 0) {
+        for (let i = 0; i < orphans.length; i += 100) {
+          await this.deleteKeys(orphans.slice(i, i + 100));
+        }
+      }
+
+      console.info("[Upstash] orphan cleanup", {
+        scanned: scannedKeys.length,
+        referenced: referenced.size,
+        deleted: orphans.length,
+      });
+
+      return {
+        scanned: scannedKeys.length,
+        referenced: referenced.size,
+        deleted: orphans.length,
+      };
+    },
+
     /** 老格式读取：整包一条记录，分片拼接 */
     async get() {
       const chunkCount = Number(await this.redisGet(legacyCountKey));

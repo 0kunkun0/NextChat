@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 
 import styles from "./settings.module.scss";
 
@@ -50,7 +50,12 @@ import Locale, {
   changeLang,
   getLang,
 } from "../locales";
-import { copyToClipboard, clientUpdate, semverCompare } from "../utils";
+import {
+  copyToClipboard,
+  clientUpdate,
+  downloadAs,
+  semverCompare,
+} from "../utils";
 import Link from "next/link";
 import {
   ACCESS_CODE_PREFIX,
@@ -108,6 +113,11 @@ import {
 } from "../utils/knowledge/sync";
 import { useKnowledgeStore } from "../store/knowledge";
 import { LocalBackupSection } from "./local-backup";
+import {
+  archiveFileName,
+  buildCloudArchive,
+  parseCloudArchive,
+} from "../utils/cloud/archive";
 import { SyncConflictModal } from "./sync-conflict";
 import {
   buildSyncedHashes,
@@ -1156,6 +1166,196 @@ function SyncItems() {
     }
   };
 
+  /** 优化本地存储：清掉所有候选回复，只留选中的那份 */
+  const archiveInputRef = useRef<HTMLInputElement>(null);
+
+  const runShrinkVariants = async () => {
+    if (!(await showConfirm(Locale.Settings.Sync.ShrinkVariants.Confirm)))
+      return;
+    const report = chatStore.shrinkVariants();
+    showToast(
+      report.messages === 0
+        ? Locale.Settings.Sync.ShrinkVariants.Nothing
+        : Locale.Settings.Sync.ShrinkVariants.Done(
+            report.messages,
+            report.removed,
+            Math.round(report.bytesSaved / 1024),
+          ),
+    );
+  };
+
+  /** 清理云端孤儿块（换密码、删会话之后留下的块） */
+  const runCleanupOrphans = async () => {
+    if (!(await showConfirm(Locale.Settings.Sync.Orphans.Confirm))) return;
+
+    const controller = new AbortController();
+    setSyncJob({ type: "upload", controller });
+    try {
+      showToast(Locale.Settings.Sync.Orphans.Running);
+      const client = createUpstashClient(syncStore, {
+        signal: controller.signal,
+      });
+      const result = await client.cleanupOrphanChunks();
+      showToast(
+        result.deleted === 0
+          ? Locale.Settings.Sync.Orphans.Nothing(result.scanned)
+          : Locale.Settings.Sync.Orphans.Done(
+              result.deleted,
+              result.scanned,
+              result.referenced,
+            ),
+      );
+    } catch (e) {
+      if (isAbortError(e)) {
+        showToast(Locale.Settings.Sync.Canceled);
+      } else {
+        console.error("[Orphans]", e);
+        showToast(Locale.Settings.Sync.Orphans.Failed);
+      }
+    } finally {
+      setSyncJob(null);
+    }
+  };
+
+  /** 下载云端压缩包（换数据库 / 留档用） */
+  const runExportArchive = async () => {
+    const controller = new AbortController();
+    setSyncJob({ type: "download", controller });
+    try {
+      setSyncProgress(null);
+      showToast(Locale.Settings.Sync.Archive.Exporting);
+      const client = createUpstashClient(syncStore, {
+        signal: controller.signal,
+      });
+      const bundle = await ensureBundle(client);
+      const remote = await client.download(
+        {},
+        (done, total) => setSyncProgress({ done, total }),
+        {
+          forceFull: true,
+          decode: bundle ? makeDecodeHook(bundle) : undefined,
+          hashSession: bundle
+            ? (json: string) => keyedHash(bundle.macKey, json)
+            : undefined,
+          ...(bundle ? makeChunkHooks(bundle) : {}),
+        },
+      );
+      if (!remote) {
+        showToast(Locale.Settings.Sync.NoRemoteData);
+        return;
+      }
+
+      // 知识库不是 AppState 的一部分：云端有就用云端的，没有就导出本地的
+      let knowledge: any = remote[KNOWLEDGE_SYNC_KEY];
+      if (knowledge === undefined) {
+        try {
+          knowledge = JSON.parse(await exportKnowledgeJson());
+        } catch (e) {
+          console.warn("[Archive] knowledge export failed", e);
+        }
+      }
+
+      const state = { ...remote };
+      delete state[KNOWLEDGE_SYNC_KEY];
+
+      const json = buildCloudArchive({
+        state,
+        knowledge,
+        backupName: syncStore.upstash.username,
+      });
+      await downloadAs(json, archiveFileName());
+      showToast(Locale.Settings.Sync.Archive.ExportDone);
+    } catch (e) {
+      if (isAbortError(e)) {
+        showToast(Locale.Settings.Sync.Canceled);
+      } else if (!showCryptoError(e)) {
+        console.error("[Archive] export failed", e);
+        showToast(Locale.Settings.Sync.Archive.ExportFailed);
+      }
+    } finally {
+      setSyncJob(null);
+      setSyncProgress(null);
+    }
+  };
+
+  /** 用压缩包全量修复云端（换数据库之后用） */
+  const runRestoreArchive = async (file: File) => {
+    let archive: ReturnType<typeof parseCloudArchive>;
+    try {
+      archive = parseCloudArchive(await file.text());
+    } catch {
+      showToast(Locale.Settings.Sync.Archive.InvalidFile);
+      return;
+    }
+
+    if (!(await showConfirm(Locale.Settings.Sync.Archive.RestoreConfirm)))
+      return;
+
+    const controller = new AbortController();
+    setSyncJob({ type: "upload", controller });
+    let stage: "prepare" | "upload" | "knowledge" = "prepare";
+    try {
+      setSyncProgress(null);
+      showToast(Locale.Settings.Sync.Archive.Restoring);
+      const client = createUpstashClient(syncStore, {
+        signal: controller.signal,
+      });
+      const bundle = await ensureBundle(client);
+
+      stage = "upload";
+      const knowledgeJson =
+        archive.knowledge === undefined
+          ? undefined
+          : typeof archive.knowledge === "string"
+          ? archive.knowledge
+          : JSON.stringify(archive.knowledge);
+
+      await client.upload(
+        archive.state,
+        (done, total) => setSyncProgress({ done, total }),
+        {
+          // 全量 + 删除云端多余条目：压缩包就是唯一真相
+          forceFull: true,
+          deleteMissing: true,
+          prepare: bundle ? makePrepareHook(bundle) : undefined,
+          extraIndex: bundle ? { enc: bundle.params } : undefined,
+          ...(bundle ? makeChunkHooks(bundle) : {}),
+          extraStores:
+            knowledgeJson === undefined
+              ? undefined
+              : { [KNOWLEDGE_SYNC_KEY]: knowledgeJson },
+        },
+      );
+
+      // 云端恢复了：顺手把知识库也写回本地，本地/云端保持一致
+      stage = "knowledge";
+      if (archive.knowledge !== undefined) {
+        await applyRemoteKnowledge({
+          [KNOWLEDGE_SYNC_KEY]: archive.knowledge,
+        } as any).catch((e) =>
+          console.warn("[Archive] local knowledge restore failed", e),
+        );
+      }
+
+      syncStore.markUploadTime();
+      syncStore.markDownloadTime();
+      syncStore.markSynced(
+        buildSyncedHashes((archive.state as any)?.["chat"]?.sessions ?? []),
+      );
+      showToast(Locale.Settings.Sync.Archive.RestoreDone);
+    } catch (e) {
+      if (isAbortError(e)) {
+        showToast(Locale.Settings.Sync.Canceled);
+      } else if (!showCryptoError(e)) {
+        console.error("[Archive] restore failed", stage, e);
+        showToast(Locale.Settings.Sync.Archive.RestoreFailed);
+      }
+    } finally {
+      setSyncJob(null);
+      setSyncProgress(null);
+    }
+  };
+
   return (
     <>
       <List>
@@ -1344,6 +1544,61 @@ function SyncItems() {
             </div>
           </ListItem>
         )}
+
+        <ListItem
+          title={Locale.Settings.Sync.Archive.Title}
+          subTitle={Locale.Settings.Sync.Archive.SubTitle}
+        >
+          <div style={{ display: "flex" }}>
+            <IconButton
+              icon={<DownloadIcon />}
+              text={Locale.Settings.Sync.Archive.Export}
+              disabled={syncJob !== null}
+              onClick={() => void runExportArchive()}
+            />
+            <IconButton
+              icon={<UploadIcon />}
+              text={Locale.Settings.Sync.Archive.Restore}
+              disabled={syncJob !== null}
+              onClick={() => archiveInputRef.current?.click()}
+            />
+            <input
+              ref={archiveInputRef}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                if (file) void runRestoreArchive(file);
+              }}
+            />
+          </div>
+        </ListItem>
+
+        <ListItem
+          title={Locale.Settings.Sync.Orphans.Title}
+          subTitle={Locale.Settings.Sync.Orphans.SubTitle}
+        >
+          <IconButton
+            icon={<ClearIcon />}
+            text={Locale.Settings.Sync.Orphans.Title}
+            disabled={syncJob !== null}
+            onClick={() => void runCleanupOrphans()}
+          />
+        </ListItem>
+
+        <ListItem
+          title={Locale.Settings.Sync.ShrinkVariants.Title}
+          subTitle={Locale.Settings.Sync.ShrinkVariants.SubTitle}
+        >
+          <IconButton
+            icon={<ClearIcon />}
+            text={Locale.Settings.Sync.ShrinkVariants.Title}
+            disabled={syncJob !== null}
+            onClick={() => void runShrinkVariants()}
+          />
+        </ListItem>
 
         <ListItem
           title={Locale.Settings.Sync.LocalState}

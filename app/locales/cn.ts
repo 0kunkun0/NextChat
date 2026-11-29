@@ -494,6 +494,44 @@ const cn = {
       Never: "从未",
       LastUploadDownload: (uploadAt: string, downloadAt: string) =>
         `[上传] ${uploadAt}；[下载] ${downloadAt}`,
+      ShrinkVariants: {
+        Title: "压缩本地存储",
+        SubTitle:
+          "清掉所有候选回复，每条消息只保留当前选中的那份（显示内容不变，但之后无法再切回旧候选）",
+        Confirm:
+          "将删除所有未选中的候选回复（只保留当前显示的那份），这会释放大量本地空间且不可撤销。继续吗？",
+        Nothing: "没有可清理的候选回复",
+        Done: (messages: number, removed: number, kb: number) =>
+          `已清理 ${messages} 条消息的 ${removed} 个候选副本，约释放 ${kb} KB`,
+      },
+      Orphans: {
+        Title: "清理云端孤儿块",
+        SubTitle:
+          "删除云端的「不再被任何会话引用」的数据块（换过加密密码、删过会话之后可能会残留）",
+        Confirm:
+          "将扫描当前备份名下的所有块，并删除不再被引用的那些（不影响任何会话内容）。继续吗？",
+        Running: "正在扫描云端块…",
+        Nothing: (scanned: number) => `扫描了 ${scanned} 个 key，没有孤儿块`,
+        Done: (deleted: number, scanned: number, referenced: number) =>
+          `已删除 ${deleted} 个孤儿块（扫描 ${scanned} 个 key，保留 ${referenced} 个引用）`,
+        Failed: "清理失败，请查看控制台",
+      },
+      Archive: {
+        Title: "云端压缩包",
+        SubTitle:
+          "把云端全部数据导出成一个文件；换数据库之后可以用它「全量修复云端」",
+        Export: "下载压缩包",
+        Restore: "修复云端",
+        Exporting: "正在抓取云端数据…",
+        ExportDone: "压缩包已保存",
+        ExportFailed: "导出失败",
+        Restoring: "正在用压缩包覆盖云端…",
+        RestoreConfirm:
+          "将用这个压缩包**整体覆盖**云端：云端多出来的会话会被删除，且无法撤销。继续吗？",
+        RestoreDone: "云端已按压缩包恢复",
+        RestoreFailed: "恢复失败，请查看控制台",
+        InvalidFile: "这个文件不是有效的压缩包",
+      },
       ForceFull: {
         Title: "全量同步",
         SubTitle:
