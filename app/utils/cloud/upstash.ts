@@ -863,17 +863,43 @@ export function createUpstashClient(
         }
       }
 
-      // 长得像块/清单的 key 才参与清理，普通的会话/store key 一律不碰
-      const isChunkLike = (key: string) =>
-        /-d[0-9a-z-]+$/.test(key) ||
-        /-m$/.test(key) ||
-        /-c\d+$/.test(key) ||
-        /-n$/.test(key);
+      /**
+       * 判断一个 key 是不是「块」以及它属于哪个会话/store：
+       *   base-d<hash> / base-m            → delta 布局
+       *   base-c<N> / base-n               → 老的分片布局（也可能是 delta 块的片段）
+       * base 不在索引里 = 这个会话已经被删了 → 连块一起清掉。
+       */
+      const knownBases = new Set<string>();
+      for (const item of items) {
+        if (!item?.id) continue;
+        knownBases.add(
+          index?.sessions?.includes(item)
+            ? sessionKey(item.id)
+            : storeItemKey(item.id),
+        );
+      }
+
+      const splitBase = (key: string): string | null => {
+        const delta = key.match(/^(.*)-d[0-9a-z-]+$/);
+        if (delta) return delta[1];
+        if (/-m$/.test(key)) return key.slice(0, -2);
+        const part = key.match(/^(.*)-c\d+$/);
+        if (part) return part[1];
+        if (/-n$/.test(key)) return key.slice(0, -2);
+        return null;
+      };
 
       const scannedKeys = await this.scanKeys(`${storeKey}-`).catch(() => []);
-      const orphans = scannedKeys.filter(
-        (key) => isChunkLike(key) && !referenced.has(key),
-      );
+      const orphans = scannedKeys.filter((key) => {
+        const base = splitBase(key);
+        if (!base) return false;
+        // 会话已经不存在：整组 key 都是垃圾
+        if (!knownBases.has(base)) return true;
+        // 会话还在：只删「明确不再被引用」的 delta 块/清单。
+        // -cN/-n 一律保留（可能是 delta 块的片段，误删就丢数据）。
+        if (/-c\d+$|-n$/.test(key)) return false;
+        return !referenced.has(key);
+      });
 
       if (orphans.length > 0) {
         for (let i = 0; i < orphans.length; i += 100) {
@@ -1624,6 +1650,10 @@ export function createUpstashClient(
               encoded.payload.length > Math.min(PIPELINE_MAX_CHARS, chunkBytes)
             ) {
               // 极少见：不可压缩又超过单请求阈值，走切片写（不在索引里记条目）
+              console.warn(
+                "[Upstash] delta chunk payload is too large, writing as parts:",
+                { chars: encoded.payload.length, chunk: chunk.hash },
+              );
               big.push({
                 key: chunkStorageKey,
                 payload: encoded.payload,
@@ -2330,6 +2360,35 @@ export function createUpstashClient(
                   fetched.set(itemKey, value);
                 });
               });
+
+              /**
+               * 兜底：个别块可能因为超过单 key 上限被写成了 `-cN` 分片
+               * （老版本用 256KB 明文块时会发生；把分块设置调到很小也会）。
+               * 属于历史数据，先按分片读回来，再让用户重新上传成单 key。
+               */
+              const missingChunks = need.filter(
+                (hash) =>
+                  typeof fetched.get(deltaChunkKey(key, hash)) !== "string",
+              );
+              if (missingChunks.length > 0) {
+                await runLimited(
+                  missingChunks,
+                  READ_CONCURRENCY,
+                  async (hash) => {
+                    const value = await this.readValue(
+                      deltaChunkKey(key, hash),
+                      true,
+                    ).catch(() => null);
+                    if (typeof value === "string") {
+                      fetched.set(deltaChunkKey(key, hash), value);
+                      console.warn(
+                        "[Upstash] delta chunk was split into parts, recovered:",
+                        hash,
+                      );
+                    }
+                  },
+                );
+              }
 
               for (const hash of need) {
                 const payload = fetched.get(deltaChunkKey(key, hash));

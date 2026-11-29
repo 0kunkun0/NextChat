@@ -12,12 +12,19 @@ import { hashString } from "../format";
  * 之后所有块的字节都变。所以顺序是「明文切块 → 每块单独压缩」。
  */
 
-/** 分块大小：最小值 / 期望值 / 最大值（字符数） */
-export const CHUNK_MIN_CHARS = 24 * 1024;
-export const CHUNK_AVG_CHARS = 64 * 1024;
-export const CHUNK_MAX_CHARS = 256 * 1024;
+/**
+ * 分块大小：最小值 / 期望值 / 最大值（字符数）。
+ *
+ * 上限 128KB 是算过的：块要按 base64(gzip) 或 base64(密文) 存，
+ * 膨胀约 1.34 倍 → 128KB 明文约 172KB payload，稳稳低于单 key 安全上限
+ * （256KB）。之前是 256KB 明文，膨胀后 ~350KB 会被切成 `-cN` 子键，
+ * 下载端按 `-d<hash>` 单 key 读就永远读不到 —— 上传成功、下载失败。
+ */
+export const CHUNK_MIN_CHARS = 16 * 1024;
+export const CHUNK_AVG_CHARS = 48 * 1024;
+export const CHUNK_MAX_CHARS = 128 * 1024;
 
-/** 期望平均 64K 一块：2^16 */
+/** 平均 48K 一块：掩码用 2^16（期望值由 CDC 决定，掩码影响平均切点） */
 const GEAR_MASK = (1 << 16) - 1;
 
 /**

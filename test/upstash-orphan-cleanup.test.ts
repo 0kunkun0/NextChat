@@ -180,11 +180,13 @@ describe("cleanupOrphanChunks", () => {
 
     const result = await client.cleanupOrphanChunks();
 
-    expect(result.deleted).toBeGreaterThanOrEqual(4);
+    expect(result.deleted).toBeGreaterThanOrEqual(3);
     expect(server.kv.has("backup-v2-s-s1-doldhash123")).toBe(false);
     expect(server.kv.has("backup-v2-s-gone-m")).toBe(false);
     expect(server.kv.has("backup-v2-s-gone-ddeadbeef")).toBe(false);
-    expect(server.kv.has("backup-v2-s-s0-c99")).toBe(false);
+    // 属于「还在的会话」的分片 key 一律保留：可能是 delta 块的片段，
+    // 误删就等于丢数据（清理只保证「不泄漏」，不追求删到一干二净）
+    expect(server.kv.has("backup-v2-s-s0-c99")).toBe(true);
 
     // 索引和在用的块、清单都还在
     expect(server.kv.has(indexKey)).toBe(true);
@@ -206,6 +208,44 @@ describe("cleanupOrphanChunks", () => {
     expect(Array.from(server.kv.keys()).sort()).toEqual(keysBefore);
   });
 
+  test("delta 会话的分片块（-cN/-n）不能被当成孤儿删掉", async () => {
+    const server = installFakeUpstash();
+    const client = createUpstashClient(makeSyncStore());
+    await client.upload(makeState([makeText(300_000, 9)]));
+
+    // 模拟历史数据：某个块被写成了分片
+    const chunkKey = Array.from(server.kv.keys())
+      .filter((key) => /-d[0-9a-z]+$/.test(key))
+      .sort()[0];
+    const payload = server.kv.get(chunkKey)!;
+    server.kv.set(`${chunkKey}-c0`, payload.slice(0, 20));
+    server.kv.set(`${chunkKey}-c1`, payload.slice(20));
+    server.kv.set(`${chunkKey}-n`, "2");
+
+    await client.cleanupOrphanChunks();
+
+    // 分片块属于还在的 delta 会话：必须保留
+    expect(server.kv.has(`${chunkKey}-c0`)).toBe(true);
+    expect(server.kv.has(`${chunkKey}-c1`)).toBe(true);
+    expect(server.kv.has(`${chunkKey}-n`)).toBe(true);
+  });
+
+  test("整个会话被删掉后，它的块才允许清理", async () => {
+    const server = installFakeUpstash();
+    const client = createUpstashClient(makeSyncStore());
+    await client.upload(makeState([makeText(300_000, 10)]));
+
+    // 从索引里抹掉这条会话（模拟云端已删）
+    const index = JSON.parse(server.kv.get("backup-v2-index")!);
+    index.sessions = [];
+    server.kv.set("backup-v2-index", JSON.stringify(index));
+
+    const result = await client.cleanupOrphanChunks();
+    expect(result.deleted).toBeGreaterThan(0);
+    expect(
+      Array.from(server.kv.keys()).filter((key) => /-d[0-9a-z]+$/.test(key)),
+    ).toEqual([]);
+  });
   test("绝不碰别的备份前缀", async () => {
     const server = installFakeUpstash();
     const client = createUpstashClient(makeSyncStore());
