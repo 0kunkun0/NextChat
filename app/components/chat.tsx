@@ -3008,6 +3008,23 @@ function _Chat() {
                 }}
               />
             </div>
+            <div className="window-action-button">
+              <IconButton
+                icon={<CopyIcon />}
+                bordered
+                title={Locale.Chat.Actions.DuplicateSession}
+                aria={Locale.Chat.Actions.DuplicateSession}
+                onClick={() => {
+                  // 复制后切到副本（它被放在列表最前面）
+                  chatStore.duplicateSession(
+                    chatStore.sessions.findIndex(
+                      (item) => item.id === session.id,
+                    ),
+                  );
+                  showToast(Locale.Chat.Actions.DuplicateSessionDone);
+                }}
+              />
+            </div>
             {showMaxIcon && (
               <div className="window-action-button">
                 <IconButton

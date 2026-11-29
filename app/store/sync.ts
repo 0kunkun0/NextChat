@@ -55,7 +55,8 @@ const DEFAULT_SYNC_STATE = {
      * 调大 → 请求数少（弱网下总耗时更短），但单个请求失败要重传更多。
      * 只在「上传」时生效：下载始终按索引里记录的 -n 分片数读取。
      */
-    chunkSizeKB: 1024,
+    // 实际生效值会被封顶到 256KB（见 upstash 的 AUTO_SPLIT_BYTES），这里对齐显示
+    chunkSizeKB: 256,
   },
 
   lastSyncTime: 0,

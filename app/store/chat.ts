@@ -17,6 +17,7 @@ import { ChatControllerPool } from "../client/controller";
 import { clearBackups } from "../utils/backup";
 import { showToast } from "../components/ui-lib";
 import { collectUploadedAttachments } from "../utils/attachment-rules";
+import { cloneSessionAsCopy } from "../utils/session-clone";
 import type { TokenUsage } from "../utils/token-usage";
 import {
   DEFAULT_INPUT_TEMPLATE,
@@ -502,6 +503,24 @@ export const useChatStore = createPersistStore(
           currentSessionIndex: 0,
           sessions: [session].concat(state.sessions),
         }));
+      },
+
+      /**
+       * 复制整个会话（一条会话要多条线复用）。
+       *
+       * 副本放在列表最前面并直接切过去，方便马上分叉继续聊。
+       * 深拷贝 + 全新 id：之后改副本不会影响原会话，也不会串流式回调。
+       */
+      duplicateSession(index: number) {
+        const session = get().sessions.at(index);
+        if (!session) return;
+
+        const copy = cloneSessionAsCopy(session);
+        set((state) => ({
+          sessions: [copy].concat(state.sessions),
+          currentSessionIndex: 0,
+        }));
+        return copy;
       },
 
       nextSession(delta: number) {

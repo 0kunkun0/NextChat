@@ -143,6 +143,8 @@ const en: LocaleType = {
       ChatList: "Go To Chat List",
       CompressedHistory: "Compressed History Memory Prompt",
       Export: "Export All Messages as Markdown",
+      DuplicateSession: "Duplicate conversation",
+      DuplicateSessionDone: "Duplicated into a new conversation",
       Copy: "Copy",
       Stop: "Stop",
       Retry: "Retry",

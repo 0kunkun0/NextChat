@@ -609,7 +609,7 @@ function SyncConfigModal(props: { onClose?: () => void }) {
             </ListItem>
             <ListItem
               title={Locale.Settings.Sync.Config.ChunkSize.Title(
-                syncStore.upstash.chunkSizeKB ?? 1024,
+                syncStore.upstash.chunkSizeKB ?? 256,
               )}
               subTitle={Locale.Settings.Sync.Config.ChunkSize.SubTitle}
             >
@@ -618,7 +618,7 @@ function SyncConfigModal(props: { onClose?: () => void }) {
                 min={16}
                 max={1024}
                 step={16}
-                value={syncStore.upstash.chunkSizeKB ?? 1024}
+                value={syncStore.upstash.chunkSizeKB ?? 256}
                 onChange={(e) => {
                   const value = Number(e.currentTarget.value) || 1024;
                   syncStore.update(

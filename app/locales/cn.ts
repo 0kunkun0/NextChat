@@ -138,6 +138,8 @@ const cn = {
       ChatList: "查看消息列表",
       CompressedHistory: "查看压缩后的历史 Prompt",
       Export: "导出聊天记录",
+      DuplicateSession: "复制整个会话",
+      DuplicateSessionDone: "已复制为一个新会话",
       Copy: "复制",
       Stop: "停止",
       Retry: "重试",
