@@ -120,6 +120,7 @@ import { createKdfParams, isCryptoAvailable, keyedHash } from "../utils/crypto";
 import {
   EncryptionLockedError,
   ensureBundle,
+  makeChunkHooks,
   makeDecodeHook,
   makePrepareHook,
 } from "../utils/crypto-flow";
@@ -803,6 +804,8 @@ function SyncItems() {
         {
           forceFull,
           prepare: bundle ? makePrepareHook(bundle) : undefined,
+          // 逐块加密（delta 布局用）：加密也能按会话增量
+          ...(bundle ? makeChunkHooks(bundle) : {}),
           extraIndex: bundle
             ? { enc: bundle.params }
             : opts.dropEncryption
@@ -923,6 +926,8 @@ function SyncItems() {
           hashSession: bundle
             ? (json: string) => keyedHash(bundle.macKey, json)
             : undefined,
+          // 逐块解密 / 哈希（加密的 delta 会话）
+          ...(bundle ? makeChunkHooks(bundle) : {}),
           extraStoreHashes: knowledgeHash
             ? { [KNOWLEDGE_SYNC_KEY]: knowledgeHash }
             : undefined,
@@ -1000,6 +1005,7 @@ function SyncItems() {
           hashSession: bundle
             ? (json: string) => keyedHash(bundle.macKey, json)
             : undefined,
+          ...(bundle ? makeChunkHooks(bundle) : {}),
         },
       );
       if (!remote) {
@@ -1047,6 +1053,7 @@ function SyncItems() {
         (done, total) => setSyncProgress({ done, total }),
         {
           prepare: bundle ? makePrepareHook(bundle) : undefined,
+          ...(bundle ? makeChunkHooks(bundle) : {}),
           extraIndex: bundle ? { enc: bundle.params } : undefined,
         },
       );

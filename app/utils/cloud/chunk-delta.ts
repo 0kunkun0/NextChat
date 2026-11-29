@@ -37,8 +37,15 @@ const GEAR = (() => {
 /** 一条会话对应的块清单（存在 `${key}-m` 这个 key 里） */
 export type DeltaManifest = {
   v: 1;
-  /** 块内容是否 gzip + base64 存储 */
+  /** 块内容是否 gzip + base64 存储（加密时不用 gzip：密文压不动） */
   gz: boolean;
+  /**
+   * 块是否**逐块加密**。
+   *
+   * 加密后每个块的密文都不一样（随机 IV），但块的**名字**用的是明文的
+   * HMAC —— 只要同一把钥匙，跨设备、跨次上传都能对上，增量因此成立。
+   */
+  enc?: boolean;
   /** 按顺序排列的块哈希 */
   hashes: string[];
   /** 原始 JSON 字符数（估算下载体积用） */
@@ -116,19 +123,54 @@ export function buildDeltaPlan(
     hash: hashString(text),
     text,
   }));
-  const hashes = chunks.map((item) => item.hash);
-
-  // 清单里只放哈希顺序和编码方式；换行/空格都不影响“是否相同”这一判断
-  const manifestJson = JSON.stringify({ v: 1, gz, hashes } satisfies Omit<
-    DeltaManifest,
-    "chars"
-  >);
-  const manifestHash = hashString(manifestJson);
-
+  const manifestJson = JSON.stringify({
+    v: 1,
+    gz,
+    hashes: chunks.map((c) => c.hash),
+  });
   return {
     manifest: manifestKey(base),
     manifestJson,
-    manifestHash,
+    manifestHash: hashString(manifestJson),
+    chunks,
+    chars: json.length,
+  };
+}
+
+/**
+ * 加密场景下的增量计划：块名用**明文的 HMAC**。
+ *
+ * 为什么不能像普通模式那样用 hashString：
+ *   - 明文哈希会泄露「内容是否相同」的可用信息（云端可做字典攻击）；
+ *   - 用 HMAC(key, 明文) 作为块名，只有持钥匙的人才能算出同样的名字，
+ *     所以跨设备去重、增量判断都只在客户端成立。
+ *
+ * 注意：换了密码 / 换了 salt，HMAC 就变了，旧块会变成收不到的孤儿 ——
+ * 换钥匙本来就应该整份重传一次。
+ *
+ * @param hashChunk 明文的 HMAC（由调用方注入，避免本模块依赖 crypto 实现）
+ */
+export async function buildKeyedDeltaPlan(
+  base: string,
+  json: string,
+  hashChunk: (plain: string) => Promise<string>,
+): Promise<DeltaPlan> {
+  const pieces = chunkText(json);
+  const chunks: Array<{ hash: string; text: string }> = [];
+  for (const text of pieces) {
+    chunks.push({ hash: await hashChunk(text), text });
+  }
+
+  const manifestJson = JSON.stringify({
+    v: 1,
+    gz: false,
+    enc: true,
+    hashes: chunks.map((chunk) => chunk.hash),
+  });
+  return {
+    manifest: manifestKey(base),
+    manifestJson,
+    manifestHash: hashString(manifestJson),
     chunks,
     chars: json.length,
   };
@@ -144,6 +186,7 @@ export function parseDeltaManifest(raw: unknown): DeltaManifest | null {
     return {
       v: 1,
       gz: parsed.gz === true,
+      enc: parsed.enc === true,
       hashes: parsed.hashes.filter(
         (hash: unknown) => typeof hash === "string",
       ) as string[],

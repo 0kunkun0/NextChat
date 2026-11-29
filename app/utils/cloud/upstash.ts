@@ -6,12 +6,14 @@ import { toBufferSource } from "../bytes";
 import {
   assembleFromManifest,
   buildDeltaPlan,
+  buildKeyedDeltaPlan,
   chunkText,
   chunkKey as deltaChunkKey,
   manifestKey as deltaManifestKey,
   parseDeltaManifest,
   pickMissingChunks,
   pickStaleChunks,
+  type DeltaPlan,
 } from "./chunk-delta";
 
 export type UpstashConfig = SyncStore["upstash"];
@@ -1116,7 +1118,16 @@ export function createUpstashClient(
          * 返回「要上传的 JSON」和「用来做增量比对的哈希」——
          * 加密后 JSON 每次都不一样（随机 IV），所以哈希必须来自明文。
          */
-        prepare?: (session: any) => Promise<{ json: string; hash: string }>;
+        prepare?: (
+          session: any,
+        ) => Promise<{ json: string; hash: string; plain?: string }>;
+        /**
+         * 逐块加密（delta + 加密时用）：明文块 → 密文 payload。
+         * 不提供时，加密场景退回「整条会话加密上传」的老布局。
+         */
+        encryptChunk?: (plain: string) => Promise<string>;
+        /** 逐块哈希（HMAC(明文)）：块名必须由明文决定，增量才能跨次命中 */
+        hashChunk?: (plain: string) => Promise<string>;
         /** 写进索引的额外元信息（比如加密参数） */
         extraIndex?: Record<string, any>;
         /**
@@ -1232,6 +1243,8 @@ export function createUpstashClient(
         session: any;
         json: string;
         hash: string;
+        /** 明文 JSON（加密时 prepare 会给出；delta 布局切的是明文） */
+        plain?: string;
       }> = [];
       for (const session of uniqueSessions) {
         throwIfAborted();
@@ -1241,11 +1254,13 @@ export function createUpstashClient(
           const encoded = await options.prepare(session);
           json = encoded.json;
           hash = encoded.hash;
+          // 加密时 json 是密文信封：delta 必须切明文，否则随机 IV 让增量失效
+          localSessions.push({ session, json, hash, plain: encoded.plain });
         } else {
           json = JSON.stringify(session);
           hash = hashString(json);
+          localSessions.push({ session, json, hash });
         }
-        localSessions.push({ session, json, hash });
         prepared += 1;
         await yieldIfNeeded();
       }
@@ -1393,11 +1408,15 @@ export function createUpstashClient(
       const stalePlainKeys: string[] = [];
 
       /**
-       * delta 布局只在「没开加密」时使用：
-       * 加密是整条会话一次性加密的（随机 IV），切块后每个块都会变，
-       * 增量就失效了。开了加密继续用整条上传，功能不受影响。
+       * 是否用 delta（按会话增量）布局。
+       *
+       * 加密场景也能用：**逐块加密 + 块名用明文的 HMAC**。
+       * 缺了逐块钩子（老调用方）就退回整条布局，功能不受影响。
        */
-      const useDelta = deltaLayoutEnabled && !options?.prepare;
+      const encrypted = !!options?.prepare;
+      const deltaHooksReady =
+        !encrypted || (!!options.encryptChunk && !!options.hashChunk);
+      const useDelta = deltaLayoutEnabled && deltaHooksReady;
       /** 切换布局后要删掉的旧 key（单 key / 分片 / 过期块） */
       const staleDeltaKeys: string[] = [];
 
@@ -1406,6 +1425,8 @@ export function createUpstashClient(
         id: string,
         json: string,
         hash: string,
+        /** 明文 JSON（加密时与 json 不同） */
+        plain?: string,
       ) => {
         const remote = remoteItems.get(id);
 
@@ -1446,7 +1467,20 @@ export function createUpstashClient(
          * 实际只传 1~2 块（几十 KB），而不是整条 6MB。
          */
         if (kind === "sessions" && useDelta) {
-          const delta = buildDeltaPlan(key, json, compress);
+          /**
+           * 加密时要切**明文**（json 是密文信封）；不加密时两者相同。
+           * 块名：加密走 HMAC(明文)，不加密走 hashString(明文)。
+           */
+          const deltaJson = plain ?? json;
+          const delta: DeltaPlan = encrypted
+            ? await buildKeyedDeltaPlan(
+                key,
+                deltaJson,
+                options.hashChunk as (plain: string) => Promise<string>,
+              )
+            : buildDeltaPlan(key, deltaJson, compress);
+          /** 加密时块 payload 是密文，不走 gzip（密文压不动） */
+          const chunkGz = encrypted ? false : compress;
 
           // 远端已有哪些块：只有远端也是 delta、且不是强制全量时才读清单
           let remoteHashes: string[] = [];
@@ -1459,8 +1493,16 @@ export function createUpstashClient(
               () => null,
             );
             const manifest = parseDeltaManifest(rawManifest);
-            // 压缩开关变了：块的编码格式不同，旧块不能复用
-            if (manifest && manifest.gz === compress) {
+            /**
+             * 编码格式必须一致才能复用旧块：
+             * 压缩开关、加密开关任何一个变了，块内容格式都不同。
+             */
+            const manifestEnc = manifest?.enc === true;
+            if (
+              manifest &&
+              manifestEnc === encrypted &&
+              (encrypted || manifest.gz === compress)
+            ) {
               remoteHashes = manifest.hashes;
             }
           }
@@ -1479,7 +1521,12 @@ export function createUpstashClient(
           let chunkChars = 0;
           for (const chunk of missing) {
             throwIfAborted();
-            const encoded = await encodePayload(chunk.text, compress);
+            const encoded = encrypted
+              ? {
+                  payload: await options.encryptChunk!(chunk.text),
+                  gz: false,
+                }
+              : await encodePayload(chunk.text, compress);
             rawCharsToUpload += chunk.text.length;
             payloadCharsToUpload += encoded.payload.length;
             chunkChars += chunk.text.length;
@@ -1531,7 +1578,8 @@ export function createUpstashClient(
             mh: delta.manifestHash,
             chunkCount: delta.chunks.length,
             h: hash,
-            gz: compress,
+            // 清单里自己记着 enc/gz；这里的 gz 只表示「会话整体」的编码方式
+            gz: chunkGz,
             // size 只用于估算/进度：记本次要传的字符数
             size: delta.manifestJson.length + chunkChars,
           } as RemoteItem;
@@ -1582,7 +1630,14 @@ export function createUpstashClient(
           continue;
         }
         sessionItems.push(
-          await plan("sessions", item.session.id, item.json, item.hash),
+          await plan(
+            "sessions",
+            item.session.id,
+            item.json,
+            item.hash,
+            // 加密时 json 是密文信封，切块必须用明文
+            item.plain,
+          ),
         );
       }
       for (const item of localStores) {
@@ -1883,6 +1938,13 @@ export function createUpstashClient(
         /** 会话 JSON → 增量哈希（加密时用 HMAC，必须和上传时一致） */
         hashSession?: (json: string) => Promise<string>;
         /**
+         * 逐块解密（delta + 加密时用）：块 payload → 明文块。
+         * 缺失时遇到加密的 delta 会话会报错（不会静默丢内容）。
+         */
+        decryptChunk?: (payload: string) => Promise<string>;
+        /** 逐块哈希（HMAC(明文)）：本地复用块时要用和上传时相同的算法 */
+        hashChunk?: (plain: string) => Promise<string>;
+        /**
          * 额外 store（比如知识库）的本地哈希。
          * 和索引里的 h 一致就跳过下载 —— 知识库有 1~2MB，白白重传很费时间。
          */
@@ -2116,7 +2178,17 @@ export function createUpstashClient(
               return;
             }
 
-            // 本地已有的块：直接复用，不用下载
+            /**
+             * 本地已有的块：直接复用，不用下载。
+             * 加密会话的块名是 HMAC(明文)，所以这里也必须用 hashChunk 算，
+             * 否则一个块都命中不了（白白把整条会话重下一遍）。
+             */
+            const encryptedDelta = manifest.enc === true;
+            const chunkHasher = encryptedDelta ? options?.hashChunk : undefined;
+            if (encryptedDelta && !chunkHasher) {
+              throw new Error("encryption-locked");
+            }
+
             const resolved = new Map<string, string>();
             const localSession = localList.find(
               (session: any) => session?.id === item.id,
@@ -2125,7 +2197,10 @@ export function createUpstashClient(
               try {
                 const localJson = JSON.stringify(localSession);
                 for (const chunk of chunkText(localJson)) {
-                  resolved.set(hashString(chunk), chunk);
+                  resolved.set(
+                    chunkHasher ? await chunkHasher(chunk) : hashString(chunk),
+                    chunk,
+                  );
                 }
               } catch (e) {
                 console.warn("[Upstash] failed to chunk local session", e);
@@ -2176,10 +2251,20 @@ export function createUpstashClient(
                   reportRead();
                   return;
                 }
-                resolved.set(
-                  hash,
-                  manifest.gz ? await decompressText(payload) : payload,
-                );
+
+                if (encryptedDelta) {
+                  /**
+                   * 逐块解密：密文块 → 明文块。
+                   * 解密失败（密码不对）直接抛，让上层弹解锁窗口，
+                   * 而不是把半截会话写进本地。
+                   */
+                  resolved.set(hash, await options!.decryptChunk!(payload));
+                } else {
+                  resolved.set(
+                    hash,
+                    manifest.gz ? await decompressText(payload) : payload,
+                  );
+                }
               }
             }
 
@@ -2340,8 +2425,22 @@ export function createUpstashClient(
             [StoreKey.Chat]: { ...remoteChatMeta, sessions },
             ...stores,
           };
-        } catch (e) {
+        } catch (e: any) {
           if (isAbortError(e)) throw e;
+          /**
+           * 解密 / 解锁失败必须往上抛。
+           *
+           * 以前这里一律吞掉，然后掉到「老格式兜底」分支返回 null ——
+           * 上层看到的是「云端没有数据」，既不弹密码框，还可能让用户
+           * 接着点上传把云端内容覆盖掉。现在把加密相关的错误透传出去。
+           */
+          const message = String(e?.message ?? "");
+          if (
+            message.includes("DECRYPT_FAILED") ||
+            message.includes("encryption-locked")
+          ) {
+            throw e;
+          }
           console.error("[Upstash] failed to read v2 index", e);
         }
       }

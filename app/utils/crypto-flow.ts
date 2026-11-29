@@ -2,7 +2,9 @@ import { askEncryptPassword } from "../components/password-modal";
 import Locale from "../locales";
 import {
   decryptSession,
+  decryptText,
   encryptSession,
+  encryptText,
   importKeyMaterial,
   isCryptoAvailable,
   keyedHash,
@@ -40,6 +42,11 @@ export function makePrepareHook(bundle: CryptoBundle) {
       json: JSON.stringify(encrypted),
       // 加密后的 JSON 每次都不一样（随机 IV），所以哈希必须来自明文
       hash: await keyedHash(bundle.macKey, plaintextJson),
+      /**
+       * 明文也给出去：按会话增量（delta）切的是**明文**。
+       * 切密文的话，随机 IV 会让整条会话每次都"完全变了"，增量就失效了。
+       */
+      plain: plaintextJson,
     };
   };
 }
@@ -59,6 +66,34 @@ export function makeDecodeHook(bundle: CryptoBundle) {
       }
       throw e;
     }
+  };
+}
+
+/**
+ * 逐块加密 / 哈希 / 解密（delta 布局 + 加密时使用）。
+ *
+ * 设计要点：
+ *   - 每个块单独 AES-GCM（随机 IV），所以改了哪块只重传哪块；
+ *   - 块的**名字**用 HMAC(macKey, 明文)，只有持钥匙的客户端能算出同样的名字，
+ *     于是跨设备、跨次上传的增量判断依然成立，又不会把明文哈希暴露给云端；
+ *   - 换密码 / 换 salt → HMAC 变化 → 旧块变成孤儿，本来就该整份重传一次。
+ */
+export function makeChunkHooks(bundle: CryptoBundle) {
+  return {
+    encryptChunk: (plain: string) => encryptText(bundle.encKey, plain),
+    decryptChunk: async (payload: string) => {
+      try {
+        return await decryptText(bundle.encKey, payload);
+      } catch (e) {
+        // 和整条解密一致：密码不对就丢掉本机记住的钥匙，下次重新要密码
+        if (String((e as any)?.message ?? "").includes("DECRYPT_FAILED")) {
+          clearRememberedKey();
+          setActiveBundle(null);
+        }
+        throw e;
+      }
+    },
+    hashChunk: (plain: string) => keyedHash(bundle.macKey, plain),
   };
 }
 
