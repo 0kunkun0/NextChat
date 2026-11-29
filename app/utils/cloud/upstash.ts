@@ -61,6 +61,18 @@ const PIPELINE_MAX_CHARS = 1_000_000;
  */
 const AUTO_SPLIT_BYTES = 256 * 1024;
 
+/**
+ * 分片下载的并发数。
+ *
+ * 用户实测：一条 6.4MB / 25 片的会话，把 20 片塞进**一个** pipeline 请求，
+ * 85 秒才下完（77KB/s）—— 单条 TCP 连接被长肥管道/丢包卡住时就是这速度。
+ * 拆成多条请求并发拉，总吞吐能上去（多条请求各自有独立的拥塞窗口）。
+ */
+const READ_CONCURRENCY = 6;
+
+/** 单个下载请求的目标字节数：超过就再拆一组 */
+const READ_TARGET_CHARS = AUTO_SPLIT_BYTES;
+
 /** 索引原文缓存（模块级，跨 client 共享）：key = endpoint|username|v2-index */
 const moduleIndexCache = new Map<string, { at: number; raw: string | null }>();
 /**
@@ -292,6 +304,38 @@ async function runLimited<T>(
   };
 
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+}
+
+/**
+ * 粗算一条会话的体积构成：内嵌图片（base64 data URL）占了多少。
+ *
+ * 同步是**按会话**为单位的，会话里塞了 base64 图片时：
+ *   - 体积是原图的 1.33 倍（base64），
+ *   - 基本不可压缩（gzip ratio ≈ 1.0），
+ *   - 每次会话有任何改动都要整条重传。
+ * 这条日志就是用来确认「为什么这条会话有 6MB」的。
+ */
+function analyzeSessionSize(session: any): {
+  chars: number;
+  imageCount: number;
+  imageChars: number;
+} {
+  const text = JSON.stringify(session ?? {});
+  const matches = text.match(/data:image\/[a-z+]+;base64,/gi) ?? [];
+  let imageChars = 0;
+  for (const mark of matches) {
+    const at = text.indexOf(mark);
+    if (at < 0) continue;
+    // 从 data URL 起点往后扫到引号结束，估算这一段 base64 的长度
+    let end = at + mark.length;
+    while (end < text.length) {
+      const ch = text[end];
+      if (ch === '"' || ch === "\\") break;
+      end += 1;
+    }
+    imageChars += end - at;
+  }
+  return { chars: text.length, imageCount: matches.length, imageChars };
 }
 
 /** 用户点了“取消”导致的错误（AbortController.abort） */
@@ -700,11 +744,20 @@ export function createUpstashClient(
       const out = new Map<string, string>();
       if (items.length === 0) return out;
 
+      const batchStartedAt = Date.now();
       try {
         const results = await this.pipeline(
           items.map((item) => ["GET", item.key]),
           { signal },
         );
+        const batchMs = Date.now() - batchStartedAt;
+        if (batchMs > 1500) {
+          console.info("[Upstash] slow read batch", {
+            keys: items.length,
+            ms: batchMs,
+            chars: items.reduce((sum, item) => sum + (item.size || 0), 0),
+          });
+        }
         if (!Array.isArray(results))
           throw new Error("invalid pipeline response");
         items.forEach((item, i) => {
@@ -908,11 +961,13 @@ export function createUpstashClient(
      *
      * @param chunked 索引标记为分片存储
      * @param chunksFromIndex 索引里记录的分片数（老索引没有）
+     * @param totalChars 索引里记录的总字符数（用来估算每片大小、决定并发粒度）
      */
     async readValue(
       key: string,
       chunked: boolean,
       chunksFromIndex?: number,
+      totalChars?: number,
     ): Promise<string | null> {
       if (!chunked) {
         return (await this.redisGet(key)) ?? null;
@@ -943,18 +998,31 @@ export function createUpstashClient(
       const startedAt = Date.now();
 
       /**
-       * 分组合并成 pipeline 请求：
-       *   - 每 20 条一个请求（和上传批次一致，避免单个响应体过大）；
-       *   - 组间并发 3，别一下把连接池打满。
-       * 以前是「1 次 GET -n + N 次 GET」，N 大、单次往返又慢时就是十几秒。
+       * 分组策略：**按目标体积切**，不是按条数。
+       *
+       * 分片本身可能有 256KB~1MB，按 20 条一组就是 5MB 一个请求 —— 一条 TCP
+       * 连接扛着 5MB 慢慢滴，实测 85 秒。这里按「单请求约 256KB」切组，
+       * 再用 READ_CONCURRENCY 路并发，让多条连接分摊带宽。
        */
+      const avgChars =
+        totalChars && count > 0
+          ? Math.ceil(totalChars / count)
+          : AUTO_SPLIT_BYTES;
+      const groupSize = Math.max(
+        1,
+        Math.min(
+          PIPELINE_MAX_COMMANDS,
+          Math.floor(READ_TARGET_CHARS / Math.max(1, avgChars)) || 1,
+        ),
+      );
+
       const groups: string[][] = [];
-      for (let i = 0; i < keys.length; i += PIPELINE_MAX_COMMANDS) {
-        groups.push(keys.slice(i, i + PIPELINE_MAX_COMMANDS));
+      for (let i = 0; i < keys.length; i += groupSize) {
+        groups.push(keys.slice(i, i + groupSize));
       }
 
       const merged = new Map<string, string>();
-      await runLimited(groups, 3, async (group) => {
+      await runLimited(groups, READ_CONCURRENCY, async (group) => {
         const map = await this.readBatch(
           group.map((item) => ({ key: item, size: 0 })),
         );
@@ -978,12 +1046,16 @@ export function createUpstashClient(
       }
 
       const joined = parts.join("");
+      const readMs = Date.now() - startedAt;
       console.info("[Upstash] chunked read", {
         key,
         chunks: count,
         chunksFromIndex: fromIndex,
-        ms: Date.now() - startedAt,
+        requests: groups.length,
+        groupSize,
+        ms: readMs,
         chars: joined.length,
+        kbPerSec: Math.round(joined.length / Math.max(1, readMs)),
       });
       return joined;
     },
@@ -1782,6 +1854,7 @@ export function createUpstashClient(
                     sessionKey(item.id),
                     true,
                     item.chunks,
+                    item.size,
                   ).catch(() => null)) as any;
                 }
                 if (typeof raw !== "string") {
@@ -1809,6 +1882,7 @@ export function createUpstashClient(
                 key,
                 item.chunked,
                 item.chunks,
+                item.size,
               ).catch((e) => {
                 if (isAbortError(e)) throw e;
                 return null;
@@ -1928,6 +2002,28 @@ export function createUpstashClient(
               // 数据读取的细分：哪个阶段慢、发了多少个请求，一眼就能看出来
               sessionReadMs,
               sessionReadRequests,
+              // 最占流量的那条会话：字节构成（文字 / 内嵌 base64 图片）
+              biggestSession: (() => {
+                let biggest: any = null;
+                let biggestChars = 0;
+                for (const item of toFetch) {
+                  if ((item.size ?? 0) > biggestChars) {
+                    biggestChars = item.size ?? 0;
+                    biggest = item;
+                  }
+                }
+                if (!biggest) return null;
+                const session = sessions.find(
+                  (entry: any) => entry?.id === biggest.id,
+                );
+                if (!session)
+                  return { id: biggest.id, remoteChars: biggestChars };
+                return {
+                  id: biggest.id,
+                  remoteChars: biggestChars,
+                  ...analyzeSessionSize(session),
+                };
+              })(),
               storeReadMs: Date.now() - storeStartedAt,
               readRequests: requestCount - requestsBeforeRead,
               direct: preferDirect && !forceProxy,

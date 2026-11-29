@@ -198,4 +198,34 @@ describe("upstash chunked session read", () => {
       1,
     );
   });
+
+  test("大分片会拆成多个并发请求（不要塞进一个请求里慢慢滴）", async () => {
+    const server = installFakeUpstash();
+    // 256KB 分片 → 约 1MB 的会话切成 4 片，每片 ~256KB
+    const client = createUpstashClient(makeSyncStore(256));
+
+    await client.upload(makeState(1_000_000));
+
+    const index = JSON.parse(server.kv.get("backup-v2-index")!);
+    const entry = index.sessions.find((item: any) => item.id === "big");
+    expect(entry.chunked).toBe(true);
+    expect(entry.chunks).toBeGreaterThan(1);
+
+    server.pipelineGets.length = 0;
+    const readsBefore = server.pipelineCalls;
+
+    const remote = await client.download({}, undefined, { forceFull: true });
+    expect(remote?.[StoreKey.Chat]?.sessions?.[0]?.messages?.[0]?.content).toBe(
+      "x".repeat(1_000_000),
+    );
+
+    // 分片都读到了
+    expect(server.pipelineGets.filter((key) => /-c\d+$/.test(key)).length).toBe(
+      entry.chunks,
+    );
+
+    // 每片约 256KB，已经达到目标请求体积 → 每片单独一个请求（并发拉）
+    const chunkRequests = server.pipelineCalls - readsBefore;
+    expect(chunkRequests).toBeGreaterThanOrEqual(entry.chunks);
+  });
 });
