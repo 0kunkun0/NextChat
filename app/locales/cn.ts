@@ -633,6 +633,11 @@ const cn = {
           Title: "压缩上传",
           SubTitle: "gzip 压缩后上传，可明显减少流量",
         },
+        DeltaSync: {
+          Title: "按会话增量同步",
+          SubTitle:
+            "只上传/下载会话里改动过的部分（内容定义分块）。改一条很大的会话只传几 KB，而不是整条重传。开启加密时不生效（整条加密后没法增量）。",
+        },
         ChunkSize: {
           Title: (size: number) => `分块大小：${size} KB`,
           SubTitle:

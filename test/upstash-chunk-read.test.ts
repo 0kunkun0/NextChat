@@ -37,6 +37,8 @@ function makeSyncStore(chunkSizeKB: number) {
       username: "backup",
       apiKey: "token",
       chunkSizeKB,
+      // 这些用例验证的是「整条 / 按分块」的老布局，显式关掉增量布局
+      deltaSync: false,
     },
   } as any;
 }

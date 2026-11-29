@@ -627,6 +627,23 @@ function SyncConfigModal(props: { onClose?: () => void }) {
                 }}
               ></input>
             </ListItem>
+
+            <ListItem
+              title={Locale.Settings.Sync.Config.DeltaSync.Title}
+              subTitle={Locale.Settings.Sync.Config.DeltaSync.SubTitle}
+            >
+              <input
+                type="checkbox"
+                aria-label={Locale.Settings.Sync.Config.DeltaSync.Title}
+                checked={syncStore.upstash.deltaSync !== false}
+                onChange={(e) =>
+                  syncStore.update(
+                    (config) =>
+                      (config.upstash.deltaSync = e.currentTarget.checked),
+                  )
+                }
+              ></input>
+            </ListItem>
           </List>
         )}
       </Modal>

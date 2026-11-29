@@ -57,6 +57,13 @@ const DEFAULT_SYNC_STATE = {
      */
     // 实际生效值会被封顶到 256KB（见 upstash 的 AUTO_SPLIT_BYTES），这里对齐显示
     chunkSizeKB: 256,
+    /**
+     * 按会话增量同步（内容定义分块）：只传/只下改动过的块。
+     *
+     * 默认开启。关掉会退回「整条会话一个 key」的老布局（排查问题时用）。
+     * 注意：开启加密时自动退回老布局（整条加密后切块会失去增量意义）。
+     */
+    deltaSync: true,
   },
 
   lastSyncTime: 0,

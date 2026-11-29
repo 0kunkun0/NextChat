@@ -3,6 +3,16 @@ import { STORAGE_KEY, StoreKey } from "@/app/constant";
 import { SyncStore } from "@/app/store/sync";
 import { chunks, hashString } from "../format";
 import { toBufferSource } from "../bytes";
+import {
+  assembleFromManifest,
+  buildDeltaPlan,
+  chunkText,
+  chunkKey as deltaChunkKey,
+  manifestKey as deltaManifestKey,
+  parseDeltaManifest,
+  pickMissingChunks,
+  pickStaleChunks,
+} from "./chunk-delta";
 
 export type UpstashConfig = SyncStore["upstash"];
 export type UpStashClient = ReturnType<typeof createUpstashClient>;
@@ -93,6 +103,16 @@ type RemoteItem = {
   gz?: boolean;
   /** 存储内容的字符数，批量读的预算用 */
   size?: number;
+  /**
+   * 存储布局：
+   *   - 省略 / "plain"：整条会话一个 key（或按分块设置切片）；
+   *   - "delta"：内容定义分块，清单 + 内容寻址的块，改哪里只传哪里。
+   */
+  mode?: "delta";
+  /** delta 布局：清单哈希（等价于「整条会话内容的哈希」） */
+  mh?: string;
+  /** delta 布局：块总数 */
+  chunkCount?: number;
   /**
    * 分片数量（chunked 时有效）。
    *
@@ -423,6 +443,9 @@ export function createUpstashClient(
    * 切成 4 片并发发出去明显更快。
    */
   const chunkBytes = Math.min(configuredChunkBytes, AUTO_SPLIT_BYTES);
+
+  /** 是否使用「按会话增量」布局（设置里可关，默认开） */
+  const deltaLayoutEnabled = (config as any).deltaSync !== false;
   const chunkSizeKB = Math.round(chunkBytes / 1024);
 
   /** 本次同步发出的 HTTP 请求数 / 上行字符数，用于排查“到底慢在哪” */
@@ -468,6 +491,10 @@ export function createUpstashClient(
   let payloadCharsToUpload = 0;
   /** 这次写了多少个分片 key（-cN + -n），用来解释云端 key 总数 */
   let chunkKeysWritten = 0;
+  /** 这次写了多少个增量块（-d<hash>）+ 清单 */
+  let deltaKeysWritten = 0;
+  /** 本次实际传输的增量块数（只算新块） */
+  let deltaChunksUploaded = 0;
 
   /** 用户取消后，在下一个项目/批次开始前抛错 */
   const throwIfAborted = () => {
@@ -943,6 +970,20 @@ export function createUpstashClient(
      * 读不到 `-n`（数据被写坏 / 只写了一半）时，按 MAX_CHUNK_SWEEP 兜底全扫。
      */
     async sweepChunks(key: string) {
+      /**
+       * delta 布局：数据入口是清单 `-m`，块是 `-d<hash>`。
+       * 清单里记着块的哈希，读它就能精确删干净（不用按上限瞎扫）。
+       */
+      const manifest = parseDeltaManifest(
+        await this.redisGet(deltaManifestKey(key)).catch(() => null),
+      );
+      if (manifest) {
+        await this.deleteKeys([
+          deltaManifestKey(key),
+          ...manifest.hashes.map((hash) => deltaChunkKey(key, hash)),
+        ]);
+      }
+
       const recorded = Number(await this.redisGet(`${key}-n`)) || 0;
       const count = recorded > 0 ? recorded : MAX_CHUNK_SWEEP;
 
@@ -1299,7 +1340,13 @@ export function createUpstashClient(
 
           candidates.push({
             id: item.session.id,
-            key: remote.chunked ? `${key}-n` : key,
+            // delta 布局的数据入口是清单；老布局是整条 key 或 `-n`
+            key:
+              remote.mode === "delta"
+                ? deltaManifestKey(key)
+                : remote.chunked
+                ? `${key}-n`
+                : key,
           });
         }
         for (const item of localStores) {
@@ -1345,6 +1392,15 @@ export function createUpstashClient(
       /** 需要清理旧单 key 的 key（原来不分片、现在切片了） */
       const stalePlainKeys: string[] = [];
 
+      /**
+       * delta 布局只在「没开加密」时使用：
+       * 加密是整条会话一次性加密的（随机 IV），切块后每个块都会变，
+       * 增量就失效了。开了加密继续用整条上传，功能不受影响。
+       */
+      const useDelta = deltaLayoutEnabled && !options?.prepare;
+      /** 切换布局后要删掉的旧 key（单 key / 分片 / 过期块） */
+      const staleDeltaKeys: string[] = [];
+
       const plan = async (
         kind: "sessions" | "stores",
         id: string,
@@ -1362,6 +1418,14 @@ export function createUpstashClient(
             gz: remote.gz,
             h: hash,
             size: remote.size ?? json.length,
+            /**
+             * ⚠️ 必须把 delta 布局的标记一起带上。
+             * 少了 mode 就等于把索引里的这条改回「整条布局」，而云端数据其实
+             * 还在 delta 布局里 —— 下次下载会按老格式去读一个不存在的 key。
+             */
+            mode: remote.mode,
+            mh: remote.mh,
+            chunkCount: remote.chunkCount,
           } as RemoteItem;
         }
         if (brokenIds.has(id)) {
@@ -1373,6 +1437,107 @@ export function createUpstashClient(
           );
         }
 
+        const key = kind === "sessions" ? sessionKey(id) : storeItemKey(id);
+
+        /**
+         * 会话走 delta 布局：内容定义分块 + 清单。
+         *
+         * 只上传「远端还没有的块」：改一条 6MB 会话的末尾几句话，
+         * 实际只传 1~2 块（几十 KB），而不是整条 6MB。
+         */
+        if (kind === "sessions" && useDelta) {
+          const delta = buildDeltaPlan(key, json, compress);
+
+          // 远端已有哪些块：只有远端也是 delta、且不是强制全量时才读清单
+          let remoteHashes: string[] = [];
+          if (
+            !options?.forceFull &&
+            remote?.mode === "delta" &&
+            remote.mh !== delta.manifestHash
+          ) {
+            const rawManifest = await this.redisGet(delta.manifest).catch(
+              () => null,
+            );
+            const manifest = parseDeltaManifest(rawManifest);
+            // 压缩开关变了：块的编码格式不同，旧块不能复用
+            if (manifest && manifest.gz === compress) {
+              remoteHashes = manifest.hashes;
+            }
+          }
+
+          const missing = pickMissingChunks(delta, remoteHashes);
+          const stale = pickStaleChunks(remoteHashes, delta);
+
+          // 清单：块哈希顺序 + 编码方式，很小，直接原样存
+          small.push({
+            key: delta.manifest,
+            payload: delta.manifestJson,
+            gz: false,
+          });
+          deltaKeysWritten += 1;
+
+          let chunkChars = 0;
+          for (const chunk of missing) {
+            throwIfAborted();
+            const encoded = await encodePayload(chunk.text, compress);
+            rawCharsToUpload += chunk.text.length;
+            payloadCharsToUpload += encoded.payload.length;
+            chunkChars += chunk.text.length;
+
+            const chunkStorageKey = deltaChunkKey(key, chunk.hash);
+            if (
+              encoded.payload.length > Math.min(PIPELINE_MAX_CHARS, chunkBytes)
+            ) {
+              // 极少见：不可压缩又超过单请求阈值，走切片写（不在索引里记条目）
+              big.push({
+                key: chunkStorageKey,
+                payload: encoded.payload,
+                item: {
+                  id: "",
+                  chunked: false,
+                  gz: encoded.gz,
+                  h: chunk.hash,
+                },
+              });
+            } else {
+              small.push({
+                key: chunkStorageKey,
+                payload: encoded.payload,
+                gz: encoded.gz,
+              });
+            }
+            deltaKeysWritten += 1;
+            deltaChunksUploaded += 1;
+          }
+
+          // 旧布局残留（整条 key / 老分片）在转成 delta 后要清掉
+          if (remote?.mode !== "delta") {
+            staleDeltaKeys.push(key);
+            if (remote?.chunked) {
+              for (let i = 0; i < (remote.chunks ?? 0); i += 1) {
+                staleDeltaKeys.push(`${key}-c${i}`);
+              }
+              staleDeltaKeys.push(`${key}-n`);
+            }
+          }
+          // 远端不再引用的块
+          for (const hash of stale) {
+            staleDeltaKeys.push(deltaChunkKey(key, hash));
+          }
+
+          return {
+            id,
+            mode: "delta",
+            mh: delta.manifestHash,
+            chunkCount: delta.chunks.length,
+            h: hash,
+            gz: compress,
+            // size 只用于估算/进度：记本次要传的字符数
+            size: delta.manifestJson.length + chunkChars,
+          } as RemoteItem;
+        }
+
+        // 其余情况（store，或开了加密的会话）：整条上传（过大时切片）
         const { payload, gz } = await encodePayload(json, compress);
         // 统计“真正要上传的字节”，用来看压缩比和上行速度
         rawCharsToUpload += json.length;
@@ -1387,9 +1552,6 @@ export function createUpstashClient(
           size: payload.length,
         };
 
-        const key = kind === "sessions" ? sessionKey(id) : storeItemKey(id);
-        // 超过这个长度就单独处理（切片写）；分块大小调小时，阈值跟着变小，
-        // 这样用户设的“分块大小”才真的是单个请求的粒度
         if (payload.length > Math.min(PIPELINE_MAX_CHARS, chunkBytes)) {
           big.push({ key, payload, item });
           // 原来是不分片的单 key，现在切成片了：旧的单 key 要清掉
@@ -1398,6 +1560,11 @@ export function createUpstashClient(
           small.push({ key, payload, gz });
           // 原来切片、现在放得下了：旧分片要清掉（否则云端会一直留着）
           if (remote?.chunked) staleChunkKeys.push(key);
+        }
+
+        // 从 delta 退回整条布局（例如刚开启加密）：清掉清单
+        if (remote?.mode === "delta") {
+          staleDeltaKeys.push(deltaManifestKey(key));
         }
         return item;
       };
@@ -1555,6 +1722,15 @@ export function createUpstashClient(
         const previous = Number(await this.redisGet(`${key}-n`)) || 0;
         if (previous > 0) await this.dropChunks(key, 0, previous);
       });
+      // delta 布局的过期 key（旧整条 key / 老分片 / 不再引用的块）
+      if (staleDeltaKeys.length > 0) {
+        const unique = Array.from(new Set(staleDeltaKeys));
+        await runLimited(unique, UPLOAD_CONCURRENCY, async (key) => {
+          throwIfAborted();
+          await this.deleteKeys([key]);
+        });
+      }
+
       await runLimited(stalePlainKeys, UPLOAD_CONCURRENCY, async (key) => {
         throwIfAborted();
         await this.pipeline([["DEL", key]]).catch(() => {});
@@ -1669,6 +1845,9 @@ export function createUpstashClient(
           sessions: sessions.length,
           stores: storeNames.length,
           chunkKeys: chunkKeysWritten,
+          // delta 布局：本次实际新传了多少块（这块数字直接反映增量效果）
+          deltaChunks: deltaChunksUploaded,
+          deltaKeys: deltaKeysWritten,
           chunkKB: chunkSizeKB,
           expectedKeys:
             1 +
@@ -1815,18 +1994,25 @@ export function createUpstashClient(
             }
           };
 
+          // delta 布局（清单 + 内容寻址的块）单独一条读取路径
+          const deltaItems = toFetch.filter((item) => item.mode === "delta");
+          const legacyItems = toFetch.filter((item) => item.mode !== "delta");
+
           // 小项合批读（并发跑），大项/分片项逐个读
-          const smallItems = toFetch.filter(
+          const smallItems = legacyItems.filter(
             (item) =>
               !item.chunked &&
               typeof item.size === "number" &&
               item.size <= PIPELINE_MAX_CHARS,
           );
-          const bigItems = toFetch.filter((item) => !smallItems.includes(item));
+          const bigItems = legacyItems.filter(
+            (item) => !smallItems.includes(item),
+          );
 
           // 只统计真正要拉取的条数：跳过的（本地已有相同内容）不计入，
           // 否则进度会从「跳过数/总数」开始，看着像一开始就快完成了
-          const readTotal = smallItems.length + bigItems.length;
+          const readTotal =
+            smallItems.length + bigItems.length + deltaItems.length;
           let readDone = 0;
           const reportRead = () => onProgress?.(readDone, readTotal);
           reportRead();
@@ -1911,6 +2097,110 @@ export function createUpstashClient(
               reportRead();
             }),
           );
+
+          /**
+           * delta 布局的会话：读清单 → 只补本地没有的块 → 拼回 JSON。
+           *
+           * 「本地没有」的判定方法是：把本地这条会话按**同样的规则再切一遍**，
+           * 内容相同的块哈希也相同，于是改动过的会话通常只需要下载 1~2 块。
+           */
+          await runLimited(deltaItems, READ_CONCURRENCY, async (item) => {
+            const key = sessionKey(item.id);
+            const manifest = parseDeltaManifest(
+              await this.redisGet(deltaManifestKey(key)).catch(() => null),
+            );
+            if (!manifest) {
+              fallbackToLocal(item, "missing delta manifest");
+              readDone += 1;
+              reportRead();
+              return;
+            }
+
+            // 本地已有的块：直接复用，不用下载
+            const resolved = new Map<string, string>();
+            const localSession = localList.find(
+              (session: any) => session?.id === item.id,
+            );
+            if (localSession) {
+              try {
+                const localJson = JSON.stringify(localSession);
+                for (const chunk of chunkText(localJson)) {
+                  resolved.set(hashString(chunk), chunk);
+                }
+              } catch (e) {
+                console.warn("[Upstash] failed to chunk local session", e);
+              }
+            }
+
+            const need = manifest.hashes.filter((hash) => !resolved.has(hash));
+            if (need.length > 0) {
+              // 每块多大：用索引里的 size / chunkCount 估算，按目标体积切组
+              const perChunk = Math.max(
+                1,
+                Math.ceil(
+                  (item.size ?? manifest.chars ?? 0) /
+                    Math.max(1, manifest.hashes.length),
+                ),
+              );
+              const groupSize = Math.max(
+                1,
+                Math.min(
+                  PIPELINE_MAX_COMMANDS,
+                  Math.floor(READ_TARGET_CHARS / perChunk) || 1,
+                ),
+              );
+
+              const groups: string[][] = [];
+              for (let i = 0; i < need.length; i += groupSize) {
+                groups.push(need.slice(i, i + groupSize));
+              }
+
+              const fetched = new Map<string, string>();
+              await runLimited(groups, READ_CONCURRENCY, async (group) => {
+                const values = await this.readBatch(
+                  group.map((hash) => ({
+                    key: deltaChunkKey(key, hash),
+                    size: perChunk,
+                  })),
+                );
+                values.forEach((value, itemKey) => {
+                  fetched.set(itemKey, value);
+                });
+              });
+
+              for (const hash of need) {
+                const payload = fetched.get(deltaChunkKey(key, hash));
+                if (typeof payload !== "string") {
+                  fallbackToLocal(item, "missing delta chunk");
+                  readDone += 1;
+                  reportRead();
+                  return;
+                }
+                resolved.set(
+                  hash,
+                  manifest.gz ? await decompressText(payload) : payload,
+                );
+              }
+            }
+
+            const json = assembleFromManifest(manifest, (hash) =>
+              resolved.get(hash),
+            );
+            if (!json) {
+              fallbackToLocal(item, "incomplete delta session");
+              readDone += 1;
+              reportRead();
+              return;
+            }
+            try {
+              sessionsById.set(item.id, JSON.parse(json));
+            } catch (e) {
+              console.warn("[Upstash] failed to parse delta session", e);
+              fallbackToLocal(item, "failed to parse delta session");
+            }
+            readDone += 1;
+            reportRead();
+          });
 
           const sessionReadMs = Date.now() - dataStartedAt;
           const sessionReadRequests = requestCount - requestsBeforeRead;

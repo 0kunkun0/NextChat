@@ -650,6 +650,11 @@ const en: LocaleType = {
           Title: "Compress uploads",
           SubTitle: "gzip before uploading to save bandwidth",
         },
+        DeltaSync: {
+          Title: "Incremental per-conversation sync",
+          SubTitle:
+            "Only transfer the parts of a conversation that changed (content-defined chunking). Editing a huge conversation uploads a few KB instead of the whole thing. Not used when encryption is enabled.",
+        },
         ChunkSize: {
           Title: (size: number) => `Chunk size: ${size} KB`,
           SubTitle:

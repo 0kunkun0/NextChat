@@ -227,25 +227,6 @@
   cursor: pointer;
 }
 
-/* 复制会话：和删除按钮并排，删除在右、复制在它左边 */
-.chat-item-duplicate {
-  position: absolute;
-  top: 0;
-  right: 20px;
-  transition: all ease 0.3s;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.chat-item:hover > .chat-item-duplicate {
-  opacity: 0.5;
-  transform: translateX(-4px);
-}
-
-.chat-item:hover > .chat-item-duplicate:hover {
-  opacity: 1;
-}
-
 .chat-item:hover > .chat-item-delete {
   opacity: 0.5;
   transform: translateX(-4px);

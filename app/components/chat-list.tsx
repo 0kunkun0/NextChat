@@ -1,5 +1,4 @@
 import DeleteIcon from "../icons/delete.svg";
-import CopyIcon from "../icons/copy.svg";
 
 import styles from "./home.module.scss";
 import {
@@ -17,13 +16,12 @@ import { Path } from "../constant";
 import { MaskAvatar } from "./mask";
 import { Mask } from "../store/mask";
 import { useRef, useEffect } from "react";
-import { showConfirm, showToast } from "./ui-lib";
+import { showConfirm } from "./ui-lib";
 import clsx from "clsx";
 
 export function ChatItem(props: {
   onClick?: () => void;
   onDelete?: () => void;
-  onDuplicate?: () => void;
   title: string;
   count: number;
   time: string;
@@ -85,20 +83,6 @@ export function ChatItem(props: {
                 <div className={styles["chat-item-date"]}>{props.time}</div>
               </div>
             </>
-          )}
-
-          {props.onDuplicate && (
-            <div
-              className={styles["chat-item-duplicate"]}
-              title={Locale.Chat.Actions.DuplicateSession}
-              onClickCapture={(e) => {
-                props.onDuplicate?.();
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-            >
-              <CopyIcon />
-            </div>
           )}
 
           <div
@@ -166,11 +150,6 @@ export function ChatList(props: { narrow?: boolean }) {
                 onClick={() => {
                   navigate(Path.Chat);
                   selectSession(i);
-                }}
-                onDuplicate={() => {
-                  chatStore.duplicateSession(i);
-                  showToast(Locale.Chat.Actions.DuplicateSessionDone);
-                  navigate(Path.Chat);
                 }}
                 onDelete={async () => {
                   // 不管桌面还是移动端，删对话之前都先确认一次
