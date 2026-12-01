@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { indexedDBStorage } from "../utils/indexedDB-storage";
+
 /**
  * 低占用模式。
  *
@@ -22,8 +24,15 @@ type LowMemoryStore = {
   setEnabled: (enabled: boolean) => void;
 };
 
+const initialEnabled = typeof window === "undefined" ? false : readInitial();
+
+// 启动时就按当前状态设置写盘策略（低占用模式 = 不延迟写盘）
+if (typeof window !== "undefined") {
+  indexedDBStorage.setImmediateWrite(initialEnabled);
+}
+
 export const useLowMemoryStore = create<LowMemoryStore>((set) => ({
-  enabled: typeof window === "undefined" ? false : readInitial(),
+  enabled: initialEnabled,
 
   setEnabled(enabled: boolean) {
     try {
@@ -31,6 +40,8 @@ export const useLowMemoryStore = create<LowMemoryStore>((set) => ({
     } catch (e) {
       // 隐私模式下写不进去也没关系，当前会话内生效即可
     }
+    // 低占用模式：立刻写盘，避免设备被杀掉时丢最后几条消息
+    indexedDBStorage.setImmediateWrite(enabled);
     set({ enabled });
   },
 }));

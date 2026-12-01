@@ -416,7 +416,16 @@ let directCooldownUntil =
  */
 function directTimeoutFor(body?: BodyInit | null): number {
   const bytes = typeof body === "string" ? body.length : 0;
-  return Math.min(60_000, 10_000 + Math.ceil(bytes / 50_000) * 1000);
+
+  /**
+   * 读请求（GET，无 body）：健康的直连通常 < 1 秒，4 秒已经很宽松。
+   * 以前统一 10 秒，一次探测失败就白等 10 秒；下载里常常会有 2~3 个并发
+   * 请求同时撞上，白白浪费 20~30 秒（日志里 `slow read batch ms:37985` 就是这么来的）。
+   */
+  if (bytes === 0) return 4_000;
+
+  // 写请求按体积放宽（慢速蜂窝上一个 1MB 分片十几秒是正常的）
+  return Math.min(60_000, 6_000 + Math.ceil(bytes / 50_000) * 1000);
 }
 
 /** 分片大小（字节）：夹到 [16KB, 10MB]，并且不超过单次请求上限 */
@@ -635,9 +644,27 @@ export function createUpstashClient(
         throw error;
       }
 
+      const startedAt = Date.now();
+      const logSlow = (route: "direct" | "proxy", ok: boolean) => {
+        const ms = Date.now() - startedAt;
+        if (ms < 3000) return;
+        console.info("[Upstash] slow request", {
+          action,
+          route,
+          ms,
+          ok,
+          bytes: typeof init.body === "string" ? init.body.length : 0,
+        });
+      };
+
       if (!preferDirect || forceProxy || directCooldownUntil > Date.now()) {
         proxyCount += 1;
-        return fetch(this.path(path, proxyUrl), init as RequestInit);
+        const response = await fetch(
+          this.path(path, proxyUrl),
+          init as RequestInit,
+        );
+        logSlow("proxy", response.ok);
+        return response;
       }
 
       // 直连加超时：卡住的连接不要拖住整个同步
@@ -656,6 +683,7 @@ export function createUpstashClient(
           signal: controller.signal,
         });
         directCount += 1;
+        logSlow("direct", response.ok);
         return response;
       } catch (e) {
         // 用户主动取消：原样抛出，不要当成“直连不可用”
@@ -2525,6 +2553,22 @@ export function createUpstashClient(
               sessionReadMs,
               sessionReadRequests,
               // 最占流量的那条会话：字节构成（文字 / 内嵌 base64 图片）
+              // 最大的 store：正常应该只有几 KB，几百 KB 说明有东西错了
+              biggestStore: (() => {
+                let biggest: any = null;
+                for (const item of remoteStores) {
+                  if ((item.size ?? 0) > (biggest?.size ?? 0)) biggest = item;
+                }
+                if (!biggest) return null;
+                if ((biggest.size ?? 0) > 200_000) {
+                  console.warn(
+                    "[Upstash] unusually large store:",
+                    biggest.id,
+                    biggest.size,
+                  );
+                }
+                return { id: biggest.id, chars: biggest.size ?? 0 };
+              })(),
               biggestSession: (() => {
                 let biggest: any = null;
                 let biggestChars = 0;

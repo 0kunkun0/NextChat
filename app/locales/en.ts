@@ -342,7 +342,7 @@ const en: LocaleType = {
     LowMemory: {
       Title: "Low-memory mode",
       SubTitle:
-        "Saves memory: renders only the latest messages, disables code highlighting, coalesces disk writes. Local only, never synced",
+        "Saves memory: renders only the latest messages and disables code highlighting. Disk writes are **not** coalesced in this mode, so messages are not lost when the system kills the app. Local only, never synced",
       HeapUsage: "Current JS heap",
       HeapUsageSubTitle: "Chrome-only API, for watching the effect",
     },

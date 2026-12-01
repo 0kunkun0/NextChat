@@ -7,6 +7,23 @@ const localStorage = safeLocalStorage();
 /** 写盘合并窗口：流式输出时每秒会触发几十次 set，没必要每次都整包写 */
 const WRITE_DELAY = 500;
 
+/**
+ * 低占用模式的 localStorage 标记（和 store/low-memory 用同一个 key）。
+ *
+ * 低占用模式通常是给**内存/性能吃紧的设备**开的，那些设备（尤其移动端）
+ * 更容易在后台被系统杀掉。500ms 的合并窗口一旦撞上进程被杀，最后几条
+ * 消息就真的丢了 —— 所以这个模式下**不延迟写盘**。
+ */
+const LOW_MEMORY_FLAG = "low-memory-mode";
+
+function readLowMemoryFlag(): boolean {
+  try {
+    return window.localStorage.getItem(LOW_MEMORY_FLAG) === "1";
+  } catch {
+    return false;
+  }
+}
+
 class IndexedDBStorage implements StateStorage {
   /**
    * 已经完成 hydration 的 store 名字。
@@ -20,6 +37,24 @@ class IndexedDBStorage implements StateStorage {
   /** 待写入的最新值（同一个 store 只保留最后一份，避免堆积） */
   private pending = new Map<string, string>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /**
+   * 是否「立刻写盘」（低占用模式）。
+   * 打开后不再等 500ms 合并窗口：宁可多写几次，也不能丢最后一条消息。
+   */
+  private immediate =
+    typeof window === "undefined" ? false : readLowMemoryFlag();
+
+  /** 运行时切换（低占用开关变化时调用） */
+  public setImmediateWrite(enabled: boolean) {
+    this.immediate = enabled;
+    // 切换成立刻写：把已经缓冲的内容马上落盘
+    if (enabled) this.flushAll();
+  }
+
+  public isImmediateWrite() {
+    return this.immediate;
+  }
 
   public markHydrated(name: string) {
     this.hydrated.add(name);
@@ -42,6 +77,24 @@ class IndexedDBStorage implements StateStorage {
     }
 
     this.pending.set(name, value);
+
+    /**
+     * 低占用模式：同一个 tick 内的多次 set 合并成一次写，然后**立即**落盘
+     * （不再等 500ms）。不用 setTimeout(0)，因为定时器在后台标签页里会被
+     * 节流到 1s 以上，而那正是最容易被系统杀掉的时刻。
+     */
+    if (this.immediate) {
+      if (this.timers.has(name)) return;
+      this.timers.set(
+        name,
+        Promise.resolve().then(() => {
+          this.timers.delete(name);
+          this.flush(name);
+        }) as any,
+      );
+      return;
+    }
+
     if (this.timers.has(name)) {
       return;
     }
@@ -62,7 +115,8 @@ class IndexedDBStorage implements StateStorage {
   private flush(name: string) {
     const timer = this.timers.get(name);
     if (timer) {
-      clearTimeout(timer);
+      // 低占用模式下存的是微任务标记（没有 clearTimeout 的必要）
+      if (typeof timer === "number") clearTimeout(timer as any);
       this.timers.delete(name);
     }
 
