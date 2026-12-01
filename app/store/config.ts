@@ -1,4 +1,5 @@
 import { LLMModel } from "../client/api";
+import { dedupeModels, mergeModelLists } from "../utils/model-list";
 import { DalleQuality, DalleStyle, ModelSize } from "../typing";
 import { getClientConfig } from "../config/client";
 import {
@@ -232,20 +233,23 @@ export const useAppConfig = createPersistStore(
   }),
   {
     name: StoreKey.Config,
-    version: 4.1,
+    version: 4.2,
 
     merge(persistedState, currentState) {
       const state = persistedState as ChatConfig | undefined;
       if (!state) return { ...currentState };
-      const models = currentState.models.slice();
-      state.models.forEach((pModel) => {
-        const idx = models.findIndex(
-          (v) => v.name === pModel.name && v.provider === pModel.provider,
-        );
-        if (idx !== -1) models[idx] = pModel;
-        else models.push(pModel);
-      });
-      return { ...currentState, ...state, models: models };
+
+      /**
+       * 以前这里是 `v.provider === pModel.provider`（对象引用比较）：
+       * 持久化里的 provider 是 JSON.parse 出来的新对象，引用永远不相等，
+       * 于是每次启动都把整份模型列表再追加一遍 —— 239 × 168 次 = 40152 条、5.7MB。
+       * 现在按 provider.id + name 合并，merge 变成幂等的（加载多少次都不会变长）。
+       */
+      return {
+        ...currentState,
+        ...state,
+        models: mergeModelLists(currentState.models, state.models),
+      };
     },
 
     migrate(persistedState, version) {
@@ -290,6 +294,26 @@ export const useAppConfig = createPersistStore(
           DEFAULT_CONFIG.modelConfig.compressModel;
         state.modelConfig.compressProviderName =
           DEFAULT_CONFIG.modelConfig.compressProviderName;
+      }
+
+      /**
+       * 4.2：修掉「每次启动把模型列表追加一遍」留下的历史数据。
+       *
+       * 受影响的数据会是默认模型列表的整数倍（实测 239 × 168 = 40152 条、
+       * 5.7MB，全部同步到云端 —— 下载慢的元凶）。这里按 provider.id + name
+       * 去重，通常从几 MB 降到几十 KB。
+       */
+      if (version < 4.2 && Array.isArray(state.models)) {
+        const before = state.models.length;
+        state.models = dedupeModels(state.models);
+        if (before !== state.models.length) {
+          console.info(
+            "[Config] dedupe models:",
+            before,
+            "->",
+            state.models.length,
+          );
+        }
       }
 
       return state as any;
