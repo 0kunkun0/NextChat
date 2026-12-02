@@ -17,10 +17,20 @@ const MAX_WAIT = 2000;
 /** 上次渲染耗时的倍数：过了这段时间才允许下一次更新 */
 const TIME_CONSUMING_RATE = 2;
 
+export type ThrottleMarkdownOptions = {
+  /** 两次渲染的最长间隔（毫秒） */
+  maxWait?: number;
+  /** 上次渲染耗时的倍数 */
+  rate?: number;
+};
+
 export function useThrottleMarkdownRender(
   content: string,
   streaming: boolean,
+  options: ThrottleMarkdownOptions = {},
 ): string {
+  const maxWait = options.maxWait ?? MAX_WAIT;
+  const rate = options.rate ?? TIME_CONSUMING_RATE;
   // 首次渲染从挂载时开始计时
   const startRef = useRef(0);
   const updatableAtRef = useRef(0);
@@ -34,9 +44,9 @@ export function useThrottleMarkdownRender(
   useEffect(() => {
     const current = now();
     updatableAtRef.current =
-      current +
-      Math.min(MAX_WAIT, (current - startRef.current) * TIME_CONSUMING_RATE);
-  }, [output]);
+      current + Math.min(maxWait, (current - startRef.current) * rate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [output, maxWait, rate]);
 
   useEffect(() => {
     if (!streaming) return;

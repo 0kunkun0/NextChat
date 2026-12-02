@@ -375,9 +375,16 @@ function _MarkDownContent(props: { content: string; streaming?: boolean }) {
    * 流式时按「上次渲染耗时」节流：每个 token 都整段重新解析会把低端机主线程堵死，
    * 表现就是“越写越卡”。`streaming` 变 false 后立刻用完整内容渲染，不会丢内容。
    */
+  const lowMemoryForThrottle = useLowMemoryStore((state) => state.enabled);
+  /**
+   * 低占用模式：把渲染间隔拉得更长（约 1s 一次），进一步压低内存波动。
+   * 低配设备上这一步很关键 —— 每个 token 都整段重新解析，Safari 会
+   * 因为内存压力直接重载页面（“因为出现问题，此网站已重新载入”）。
+   */
   const throttled = useThrottleMarkdownRender(
     props.content,
     props.streaming === true,
+    lowMemoryForThrottle ? { maxWait: 1200, rate: 4 } : undefined,
   );
   const escapedContent = useMemo(() => {
     return getMarkdownInput(throttled);

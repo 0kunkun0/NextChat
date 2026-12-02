@@ -19,6 +19,7 @@ import { showToast } from "../components/ui-lib";
 import { collectUploadedAttachments } from "../utils/attachment-rules";
 import { cloneSessionAsCopy } from "../utils/session-clone";
 import { shrinkSessionVariants } from "../utils/variants-shrink";
+import { createThrottledFlush } from "../utils/throttle-flush";
 import type { TokenUsage } from "../utils/token-usage";
 import {
   DEFAULT_INPUT_TEMPLATE,
@@ -843,6 +844,15 @@ export const useChatStore = createPersistStore(
           options;
         const trackingId = options.trackingId ?? botMessage.id;
 
+        /**
+         * 流式提交节流器：把「每个 token 一次 flush」合并成 ~100ms 一次。
+         *
+         * 每次 flush 都会触发整棵聊天树重渲染 + markdown 解析，低配机
+         * （尤其 iOS Safari）每秒几十次会直接内存不足重载页面。
+         * 生成结束/出错时用 flushNow() 立即提交，内容不会丢。
+         */
+        const streamingFlush = createThrottledFlush(flush, 100);
+
         // 同一次请求只处理一次错误：
         // provider 可能先回调 onError，再让 chat() 的 promise 也 reject。
         let errorHandled = false;
@@ -864,6 +874,7 @@ export const useChatStore = createPersistStore(
               );
             });
             flush();
+            streamingFlush.dispose();
             // 交给调用方收尾（比如重新生成时把空候选删掉）
             options.onError?.(error, true);
             ChatControllerPool.remove(session.id, trackingId);
@@ -879,7 +890,9 @@ export const useChatStore = createPersistStore(
           botMessage.streaming = false;
           botMessage.isError = !isAborted;
           options.onError?.(error, !!isAborted);
-          flush();
+          // 出错也要把最后的内容提交出去（并停掉节流器）
+          streamingFlush.flushNow();
+          streamingFlush.dispose();
           ChatControllerPool.remove(session.id, trackingId);
 
           console.error("[Chat] failed ", error);
@@ -893,12 +906,20 @@ export const useChatStore = createPersistStore(
             messages: sendMessages,
             config: { ...modelConfig, stream: true },
             prefix: options.prefix,
+            /**
+             * 流式更新：**不要每个 token 都 flush 一次 store**。
+             *
+             * 每次 flush 都会让整棵聊天树重渲染（React 协调 + markdown 解析），
+             * 低配机上每秒几十次足以让 Safari 因内存压力把页面重载
+             * （“因为出现问题，此网站已重新载入”）。
+             * 这里按 ~100ms 合并提交，结束/出错时立即 flushNow，保证最终内容完整。
+             */
             onUpdate(message) {
               botMessage.streaming = true;
               if (message) {
                 botMessage.content = message;
               }
-              flush();
+              streamingFlush.schedule();
             },
             onFinish(message) {
               botMessage.streaming = false;
@@ -906,7 +927,8 @@ export const useChatStore = createPersistStore(
                 botMessage.content = message;
                 botMessage.date = new Date().toLocaleString();
               }
-              flush();
+              streamingFlush.flushNow();
+              streamingFlush.dispose();
               ChatControllerPool.remove(session.id, trackingId);
               options.onFinishMessage?.(botMessage);
             },

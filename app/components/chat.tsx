@@ -3370,6 +3370,8 @@ function _Chat() {
                             */}
                             <Markdown
                               content={getMessageTextContent(message)}
+                              // 流式节流靠这个开关：不传的话每个 token 都会整段重解析
+                              streaming={message.streaming}
                               loading={
                                 (message.preview || message.streaming) &&
                                 message.content.length === 0 &&
