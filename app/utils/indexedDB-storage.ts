@@ -60,6 +60,35 @@ class IndexedDBStorage implements StateStorage {
     this.hydrated.add(name);
   }
 
+  public isHydrated(name: string) {
+    return this.hydrated.has(name);
+  }
+
+  /**
+   * 直接写盘（序列化由调用方完成）。
+   *
+   * 正常路径是 `persist-storage` 在自己的合并窗口结束后调这里 ——
+   * 序列化集中在那层，才不会每次 set 都把整个 store stringify 一遍。
+   */
+  public writeNow(name: string, value: string) {
+    if (!this.hydrated.has(name)) {
+      console.warn("skip setItem", name);
+      return;
+    }
+
+    set(name, value).catch((error) => {
+      console.warn(
+        "[Storage] failed to write, fallback to localStorage",
+        error,
+      );
+      try {
+        localStorage.setItem(name, value);
+      } catch (e) {
+        console.error("[Storage] failed to write to localStorage too", e);
+      }
+    });
+  }
+
   public async getItem(name: string): Promise<string | null> {
     try {
       const value = (await get(name)) || localStorage.getItem(name);
@@ -125,18 +154,7 @@ class IndexedDBStorage implements StateStorage {
       return;
     }
     this.pending.delete(name);
-
-    set(name, value).catch((error) => {
-      console.warn(
-        "[Storage] failed to write, fallback to localStorage",
-        error,
-      );
-      try {
-        localStorage.setItem(name, value);
-      } catch (e) {
-        console.error("[Storage] failed to write to localStorage too", e);
-      }
-    });
+    this.writeNow(name, value);
   }
 
   public async removeItem(name: string): Promise<void> {

@@ -1,8 +1,9 @@
 import { create } from "zustand";
-import { combine, persist, createJSONStorage } from "zustand/middleware";
+import { combine, persist } from "zustand/middleware";
 import { Updater } from "../typing";
 import { deepClone } from "./clone";
 import { indexedDBStorage } from "@/app/utils/indexedDB-storage";
+import { persistStorage } from "@/app/utils/persist-storage";
 
 type SecondParam<T> = T extends (
   _f: infer _F,
@@ -34,7 +35,12 @@ export function createPersistStore<T extends object, M>(
   ) => M,
   persistOptions: SecondParam<typeof persist<T & M & MakeUpdater<T>>>,
 ) {
-  persistOptions.storage = createJSONStorage(() => indexedDBStorage);
+  /**
+   * 直接用对象级存储：createJSONStorage 会在**每次 set** 时 stringify 整个 store，
+   * 聊天状态十几 MB 时流式输出每个 token 都要付一次全量序列化 —— 低配机上直接卡死。
+   * persist-storage 把序列化推迟到合并窗口结束，一窗口只序列化一次。
+   */
+  persistOptions.storage = persistStorage as any;
   const oldOonRehydrateStorage = persistOptions?.onRehydrateStorage;
   persistOptions.onRehydrateStorage = (state) => {
     oldOonRehydrateStorage?.(state);

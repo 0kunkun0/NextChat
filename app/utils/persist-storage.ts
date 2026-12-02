@@ -1,0 +1,132 @@
+import type { PersistStorage } from "zustand/middleware";
+
+import { indexedDBStorage } from "./indexedDB-storage";
+
+/**
+ * zustand `persist` 的存储适配层：**对象直接进来，序列化推迟到真正写盘时**。
+ *
+ * 背景：以前用 `createJSONStorage(() => indexedDBStorage)`，而
+ * `createJSONStorage` 在**每次 `set()`** 就把整个 store `JSON.stringify` 一遍，
+ * 我们的 500ms 合并窗口只是推迟了写盘，并没有推迟序列化。
+ *
+ * 聊天状态是十几 MB 级别时，流式输出每个 token 都会 `set` →
+ * 每次都序列化十几 MB → 主线程被堵死（低配机上就是“打字卡、启动慢”）。
+ *
+ * 现在：
+ *   - `setItem` 只把**对象引用**放进队列（几乎零成本）；
+ *   - 到合并窗口结束时才 `JSON.stringify` 一次；
+ *   - 同一窗口内多次 set 只保留最后一份、只序列化一次。
+ *
+ * 低占用模式沿用 indexedDBStorage 的「不延迟写盘」策略：一个微任务就落盘。
+ */
+
+/** 写盘合并窗口：流式输出时每秒会触发几十次 set，没必要每次都整包写 */
+const WRITE_DELAY = 500;
+
+type Pending = {
+  value: unknown;
+  timer?: ReturnType<typeof setTimeout>;
+  /** 低占用模式下用微任务标记（没有 clearTimeout 的必要） */
+  microtask?: boolean;
+};
+
+class ObjectPersistStorage<S = any> implements PersistStorage<S> {
+  private pending = new Map<string, Pending>();
+
+  async getItem(name: string): Promise<any> {
+    const raw = await indexedDBStorage.getItem(name);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch (e) {
+      console.warn("[Storage] failed to parse", name, e);
+      return null;
+    }
+  }
+
+  setItem(name: string, value: any): void {
+    if (!indexedDBStorage.isHydrated(name)) {
+      // hydration 还没完成就写，会把默认状态盖到已存的备份上
+      console.warn("skip setItem", name);
+      return;
+    }
+
+    const existing = this.pending.get(name);
+    if (existing) {
+      // 同一窗口内：只更新最新值，不重复排期
+      existing.value = value;
+      return;
+    }
+
+    const entry: Pending = { value };
+    this.pending.set(name, entry);
+
+    /**
+     * 低占用模式：同一个 tick 内的多次 set 合并成一次写，然后**立即**落盘。
+     * 不用 setTimeout(0)：后台标签页里定时器会被节流到 1s 以上，
+     * 而那正是最容易被系统杀掉的时刻。
+     */
+    if (indexedDBStorage.isImmediateWrite()) {
+      entry.microtask = true;
+      Promise.resolve().then(() => this.flush(name));
+      return;
+    }
+
+    entry.timer = setTimeout(() => this.flush(name), WRITE_DELAY);
+  }
+
+  removeItem(name: string): Promise<void> {
+    this.cancel(name);
+    this.pending.delete(name);
+    return indexedDBStorage.removeItem(name);
+  }
+
+  /** 立刻把缓冲的写入落盘（页面隐藏 / 关闭前调用） */
+  flushAll(): void {
+    for (const name of Array.from(this.pending.keys())) {
+      this.flush(name);
+    }
+  }
+
+  private cancel(name: string) {
+    const entry = this.pending.get(name);
+    if (!entry) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = undefined;
+  }
+
+  private flush(name: string) {
+    const entry = this.pending.get(name);
+    if (!entry) return;
+    this.cancel(name);
+    this.pending.delete(name);
+
+    // 这里是**唯一**做序列化的地方
+    let raw: string;
+    try {
+      raw = JSON.stringify(entry.value);
+    } catch (e) {
+      console.error("[Storage] failed to serialize", name, e);
+      return;
+    }
+
+    indexedDBStorage.writeNow(name, raw);
+  }
+}
+
+export const persistStorage = new ObjectPersistStorage();
+
+// 页面被切到后台 / 关闭前，把还没落盘的改动写完，避免丢最后几条消息
+if (typeof window !== "undefined") {
+  const flush = () => {
+    persistStorage.flushAll();
+    indexedDBStorage.flushAll();
+  };
+
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flush();
+    }
+  });
+}
