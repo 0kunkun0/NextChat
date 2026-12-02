@@ -14,7 +14,7 @@ import dynamic from "next/dynamic";
 import { Path, SlotID } from "../constant";
 import { ErrorBoundary } from "./error";
 
-import { getISOLang, getLang } from "../locales";
+import { getISOLang } from "../locales";
 
 import {
   HashRouter as Router,
@@ -172,7 +172,8 @@ function Screen() {
     getClientConfig()?.isApp || (config.tightBorder && !isMobileScreen);
 
   useEffect(() => {
-    loadAsyncGoogleFont();
+    // 字体只是外观：首帧之后再拉，别占着启动时的网络/CPU
+    runWhenIdle(loadAsyncGoogleFont, 2500);
   }, []);
 
   if (isArtifact) {
@@ -221,16 +222,66 @@ function Screen() {
   );
 }
 
+/**
+ * 启动耗时打点：出问题时让用户能直接看出「慢在哪一步」。
+ * 配合 layout 里的看门狗（window.__bootStartedAt）。
+ */
+function useStartupMetrics() {
+  useEffect(() => {
+    const bootedAt = (window as any).__bootStartedAt ?? Date.now();
+    const mark = (label: string) =>
+      console.info(`[Startup] ${label}`, {
+        sinceBootMs: Date.now() - bootedAt,
+        sinceNavMs: Math.round(performance.now()),
+      });
+
+    mark("react committed");
+
+    const watch = (name: string, store: any) => {
+      try {
+        if (store?.persist?.hasHydrated?.()) {
+          mark(`${name} store already hydrated`);
+          return;
+        }
+        store?.persist?.onFinishHydration?.(() =>
+          mark(`${name} store hydrated`),
+        );
+      } catch (e) {
+        // 打点失败不影响启动
+      }
+    };
+    watch("config", useAppConfig);
+    watch("chat", useChatStore);
+
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => mark("first paint after commit")),
+    );
+  }, []);
+}
+
+/** 空闲时再跑：别和首屏抢 CPU / 网络 */
+function runWhenIdle(task: () => void, timeoutMs = 3000) {
+  const anyWindow = window as any;
+  if (typeof anyWindow.requestIdleCallback === "function") {
+    anyWindow.requestIdleCallback(task, { timeout: timeoutMs });
+  } else {
+    setTimeout(task, 1200);
+  }
+}
+
 export function useLoadData() {
   const config = useAppConfig();
 
   const api: ClientApi = getClientApi(config.modelConfig.providerName);
 
   useEffect(() => {
-    (async () => {
-      const models = await api.llm.models();
-      config.mergeModels(models);
-    })();
+    // 拉模型列表是纯后台工作：放到空闲时，别和首屏渲染抢
+    runWhenIdle(() => {
+      (async () => {
+        const models = await api.llm.models();
+        config.mergeModels(models);
+      })();
+    });
 
     // 上次生成到一半就刷新了：把残留的 streaming 消息标成未完成，
     // 这样界面上可以直接点「继续生成」补齐
@@ -246,6 +297,7 @@ export function useLoadData() {
 }
 
 export function Home() {
+  useStartupMetrics();
   useSwitchTheme();
   useLoadData();
   useHtmlLang();
@@ -275,7 +327,7 @@ export function Home() {
         console.error("[MCP] failed to initialize:", err);
       }
     };
-    initMcp();
+    runWhenIdle(initMcp, 4000);
   }, []);
 
   if (!useHasHydrated()) {

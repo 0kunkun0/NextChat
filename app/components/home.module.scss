@@ -376,6 +376,12 @@
   flex-direction: column;
   justify-content: center;
   align-items: center;
+  /*
+   * 首帧时父容器还没有高度，height:100% 会塌成 0，
+   * 加载动画就贴在屏幕最顶上（很难看，也不像在加载）。
+   * 用 min-height 撑满视口，任何阶段都居中。
+   */
+  min-height: 100vh;
   height: 100%;
   width: 100%;
 }

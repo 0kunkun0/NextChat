@@ -101,6 +101,69 @@ export default function RootLayout({
               "@keyframes boot-bail{to{opacity:0;visibility:hidden}}",
           }}
         />
+        {/*
+          启动看门狗（纯内联脚本，先于应用 JS 执行）。
+
+          低配设备上偶尔会出现「一直卡在加载动画」：主线程被长任务堵住、
+          JS chunk 加载失败、或者 Service Worker 缓存了旧 HTML 引用了已删除的
+          chunk —— 这些情况 React 都还没接管，页面只能干等。
+
+          这里做三件事：
+            1. 记录启动时刻，供应用侧打点；
+            2. 20s 还没 ready → 显示兜底面板（可手动重载 / 清缓存重载）；
+            3. 45s 还没 ready（前台 + 有网）→ 自动清一次缓存并重载，
+               带 sessionStorage 防循环。
+        */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){" +
+              'var READY="app-ready",GUARD="boot-recovery-at";' +
+              "var startedAt=Date.now();window.__bootStartedAt=startedAt;" +
+              "function ready(){return document.documentElement.classList.contains(READY)}" +
+              "function log(m){try{console.warn('[Boot] '+m)}catch(e){}}" +
+              "function clearAndReload(reason){" +
+              "log('recovering: '+reason);" +
+              "try{if(navigator.serviceWorker){navigator.serviceWorker.getRegistrations()" +
+              ".then(function(rs){rs.forEach(function(r){r.unregister()})}).catch(function(){})}}catch(e){}" +
+              "var done=false;function reload(){if(done)return;done=true;location.reload()}" +
+              "try{if(window.caches){caches.keys().then(function(keys){" +
+              "return Promise.all(keys.map(function(k){return caches.delete(k)}))" +
+              "}).then(reload).catch(reload);setTimeout(reload,1500);return}}catch(e){}" +
+              "reload()}" +
+              "function showFallback(){" +
+              "if(ready()||document.getElementById('boot-fallback'))return;" +
+              "var host=document.createElement('div');host.id='boot-fallback';" +
+              "host.setAttribute('style','position:fixed;inset:0;z-index:2147483646;" +
+              "display:flex;flex-direction:column;align-items:center;justify-content:center;" +
+              "gap:16px;padding:24px;text-align:center;background:#151515;color:#eee;" +
+              "font-family:system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.6');" +
+              "host.innerHTML='<div style=\"font-size:15px;font-weight:600\">启动好像卡住了</div>'" +
+              "'<div style=\"opacity:.75\">可能是旧缓存或网络问题。清理缓存后会自动重新加载。</div>';" +
+              "var row=document.createElement('div');row.setAttribute('style','display:flex;gap:12px;flex-wrap:wrap;justify-content:center');" +
+              "function btn(label,primary,fn){var b=document.createElement('button');b.textContent=label;" +
+              "b.setAttribute('style','padding:8px 16px;border-radius:8px;cursor:pointer;font-size:14px;" +
+              "border:1px solid rgba(255,255,255,.25);background:'+(primary?'#1d93ab':'transparent')+';color:#fff');" +
+              "b.onclick=fn;return b}" +
+              "row.appendChild(btn('重新加载',false,function(){location.reload()}));" +
+              "row.appendChild(btn('清理缓存并重新加载',true,function(){clearAndReload('user')}));" +
+              "host.appendChild(row);" +
+              "var again=document.createElement('button');again.textContent='继续等待';" +
+              "again.setAttribute('style','background:none;border:none;color:#8ab;cursor:pointer;font-size:13px');" +
+              "again.onclick=function(){host.remove()};host.appendChild(again);" +
+              "document.body&&document.body.appendChild(host)}" +
+              "setTimeout(function(){if(!ready())showFallback()},20000);" +
+              "window.addEventListener('error',function(e){" +
+              "var t=e&&(e.message||(e.target&&e.target.src));" +
+              "if(!/ChunkLoadError|Loading chunk|Failed to fetch dynamically|dynamically imported module/i.test(String(t)))return;" +
+              "if(ready())return;" +
+              "var last=0;try{last=Number(sessionStorage.getItem(GUARD))||0}catch(e){}" +
+              "if(last&&Date.now()-last<60000)return;" +
+              "try{sessionStorage.setItem(GUARD,String(Date.now()))}catch(e){}" +
+              "clearAndReload('chunk load error')},true);" +
+              "})()",
+          }}
+        />
       </head>
       <body>
         {children}

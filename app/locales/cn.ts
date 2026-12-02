@@ -161,7 +161,7 @@ const cn = {
       Regenerate: "重新生成",
       ContinueGenerate: "继续生成",
       ContinueUnsupported: "当前模型不支持继续生成（仅 DeepSeek 支持前缀补全）",
-      RefreshCache: "刷新 Service Worker 缓存",
+      RefreshCache: "刷新 SW 缓存",
       Debug: "原始数据",
       UploadSession: "上传这条会话",
       UploadingSession: "正在上传这条会话…",

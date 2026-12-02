@@ -4,7 +4,13 @@ const CHATGPT_NEXT_WEB_FILE_CACHE = "chatgpt-next-web-file";
 const APP_SHELL_CACHE = "chatgpt-next-web-shell-v1";
 /** 带 hash 的静态资源：内容不会变，缓存优先 */
 const APP_STATIC_CACHE = "chatgpt-next-web-static-v1";
-let a="useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict";let nanoid=(e=21)=>{let t="",r=crypto.getRandomValues(new Uint8Array(e));for(let n=0;n<e;n++)t+=a[63&r[n]];return t};
+let a = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict";
+let nanoid = (e = 21) => {
+  let t = "",
+    r = crypto.getRandomValues(new Uint8Array(e));
+  for (let n = 0; n < e; n++) t += a[63 & r[n]];
+  return t;
+};
 
 /** 打开页面时，距上次后台更新超过这个间隔才去服务器要新版（跨境链路很慢） */
 const SHELL_REVALIDATE_INTERVAL = 30 * 60 * 1000;
@@ -27,13 +33,14 @@ self.addEventListener("fetch", function (event) {
   if (url.pathname.startsWith("/api/")) return;
   if (url.pathname === "/serviceWorker.js") return;
 
-  // 打开页面 / 切回 PWA：先给缓存（秒开），超过间隔才后台拉最新版本
+  // 打开页面 / 切回 PWA：网络优先，失败或超时再回退缓存。
+  //
+  // 以前是「缓存优先 + 30 分钟才后台更新」：部署新版本后，用户可能连续几天
+  // 都在跑旧 HTML，而旧 HTML 引用的 chunk 已经被服务器删掉 →
+  // 页面卡在加载动画进不去（低配设备 + 慢网络下尤其容易撞上）。
+  // 现在在线时总是先拿最新 HTML；只有离线 / 太慢（2.5s）才用缓存兜底。
   if (request.mode === "navigate") {
-    event.respondWith(
-      staleWhileRevalidate(request, APP_SHELL_CACHE, {
-        minIntervalMs: SHELL_REVALIDATE_INTERVAL,
-      }),
-    );
+    event.respondWith(networkFirst(request, APP_SHELL_CACHE, 2500));
     return;
   }
 
@@ -142,6 +149,55 @@ async function staleWhileRevalidate(request, cacheName, options) {
   );
 }
 
+/**
+ * 网络优先：给网络最多 timeoutMs 的机会，超时/失败就用缓存。
+ * 拿到新 HTML 时顺手把它引用的静态资源也抓进缓存，减少下次的等待。
+ */
+async function networkFirst(request, cacheName, timeoutMs) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+
+  const network = fetch(request)
+    .then(async (response) => {
+      if (response && response.ok) {
+        try {
+          await cache.put(request, response.clone());
+          try {
+            warmAssets(await response.clone().text());
+          } catch (e) {}
+          await cache.put(
+            SHELL_META_KEY,
+            new Response(String(Date.now()), {
+              headers: { "content-type": "text/plain" },
+            }),
+          );
+        } catch (e) {}
+      }
+      return response;
+    })
+    .catch(() => null);
+
+  // 有缓存时：网络超时就先用缓存，网络结果留给下一次
+  if (cached) {
+    const timedOut = await Promise.race([
+      network.then((res) => (res && res.ok ? res : null)),
+      new Promise((resolve) => setTimeout(() => resolve("timeout"), timeoutMs)),
+    ]);
+    if (timedOut && timedOut !== "timeout") return timedOut;
+    network.catch(() => {});
+    return cached;
+  }
+
+  const fresh = await network;
+  return (
+    fresh ||
+    new Response("离线且没有缓存", {
+      status: 503,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    })
+  );
+}
+
 async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
@@ -172,7 +228,9 @@ self.addEventListener("activate", function (event) {
       ];
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter((key) => !keep.includes(key)).map((key) => caches.delete(key)),
+        keys
+          .filter((key) => !keep.includes(key))
+          .map((key) => caches.delete(key)),
       );
 
       await self.clients.claim();
@@ -181,7 +239,7 @@ self.addEventListener("activate", function (event) {
 });
 
 self.addEventListener("install", function (event) {
-  self.skipWaiting();  // enable new version
+  self.skipWaiting(); // enable new version
   event.waitUntil(
     (async () => {
       await caches.open(CHATGPT_NEXT_WEB_CACHE);
@@ -208,11 +266,11 @@ self.addEventListener("install", function (event) {
 function jsonify(data) {
   return new Response(JSON.stringify(data), {
     headers: {
-      'content-type': 'application/json',
-      'access-control-allow-origin': '*',
-      'access-control-allow-credentials': 'true',
-    }
-  })
+      "content-type": "application/json",
+      "access-control-allow-origin": "*",
+      "access-control-allow-credentials": "true",
+    },
+  });
 }
 
 async function upload(request, url) {
@@ -221,53 +279,56 @@ async function upload(request, url) {
   let bodyUsed = "(unknown)";
   let hasBody = false;
   try {
-    ct = cloned.headers.get('content-type') || '(none)';
+    ct = cloned.headers.get("content-type") || "(none)";
     bodyUsed = cloned.bodyUsed;
     hasBody = !!cloned.body;
   } catch (e) {}
 
   try {
     const formData = await request.formData();
-    const file = formData.getAll('file')[0];
+    const file = formData.getAll("file")[0];
     console.log("[SW] upload called, file =", file);
     if (!file) {
       return jsonify({ code: -1, error: "no file in formData" });
     }
-    let ext = file.name.split('.').pop();
-    if (ext === 'blob') {
-      ext = file.type.split('/').pop();
+    let ext = file.name.split(".").pop();
+    if (ext === "blob") {
+      ext = file.type.split("/").pop();
     }
     const fileUrl = `${url.origin}/api/cache/${nanoid()}.${ext}`;
     const cache = await caches.open(CHATGPT_NEXT_WEB_FILE_CACHE);
-    await cache.put(new Request(fileUrl), new Response(file, {
-      headers: {
-        'content-type': file.type || 'application/octet-stream',
-        'content-length': String(file.size),
-        'cache-control': 'no-cache',
-        'server': 'ServiceWorker',
-      }
-    }));
+    await cache.put(
+      new Request(fileUrl),
+      new Response(file, {
+        headers: {
+          "content-type": file.type || "application/octet-stream",
+          "content-length": String(file.size),
+          "cache-control": "no-cache",
+          server: "ServiceWorker",
+        },
+      }),
+    );
     return jsonify({ code: 0, data: fileUrl });
   } catch (e) {
-      return jsonify({ 
-        code: -1, 
-        error: e.message,
-        name: e.name,
-        stack: e.stack,
-        debug: {
-          contentType: request.headers.get('content-type'),
-          bodyUsed: request.bodyUsed,
-          hasBody: !!request.body,
-          method: request.method,
-        }
-      });
-}
+    return jsonify({
+      code: -1,
+      error: e.message,
+      name: e.name,
+      stack: e.stack,
+      debug: {
+        contentType: request.headers.get("content-type"),
+        bodyUsed: request.bodyUsed,
+        hasBody: !!request.body,
+        method: request.method,
+      },
+    });
+  }
 }
 
 async function remove(request, url) {
-  const cache = await caches.open(CHATGPT_NEXT_WEB_FILE_CACHE)
-  const res = await cache.delete(request.url)
-  return jsonify({ code: 0 })
+  const cache = await caches.open(CHATGPT_NEXT_WEB_FILE_CACHE);
+  const res = await cache.delete(request.url);
+  return jsonify({ code: 0 });
 }
 
 /* self.addEventListener("fetch", (e) => {
@@ -288,18 +349,23 @@ async function remove(request, url) {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (/^\/api\/cache/.test(url.pathname)) {
-    if ('POST' == e.request.method) {
+    if ("POST" == e.request.method) {
       // 直接返回 debug 信息，不发请求
-      e.respondWith(new Response(JSON.stringify({
-        code: -1,
-        error: "debug only",
-        debug: {
-          contentType: e.request.headers.get('content-type'),
-          bodyUsed: e.request.bodyUsed,
-          hasBody: !!e.request.body,
-          url: e.request.url,
-        }
-      }), { headers: { 'content-type': 'application/json' } }));
+      e.respondWith(
+        new Response(
+          JSON.stringify({
+            code: -1,
+            error: "debug only",
+            debug: {
+              contentType: e.request.headers.get("content-type"),
+              bodyUsed: e.request.bodyUsed,
+              hasBody: !!e.request.body,
+              url: e.request.url,
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+      );
       return;
     }
   }
