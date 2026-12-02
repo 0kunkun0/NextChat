@@ -113,6 +113,7 @@ import {
 } from "../utils/knowledge/sync";
 import { useKnowledgeStore } from "../store/knowledge";
 import { LocalBackupSection } from "./local-backup";
+import { refreshServiceWorkerCache } from "../utils/sw-version";
 import {
   archiveFileName,
   buildCloudArchive,
@@ -567,19 +568,7 @@ function SyncConfigModal(props: { onClose?: () => void }) {
               />
             </ListItem>
 
-            <ListItem title={Locale.Settings.Sync.Config.UpStash.Endpoint}>
-              <input
-                type="text"
-                value={syncStore.upstash.endpoint}
-                onChange={(e) => {
-                  syncStore.update(
-                    (config) =>
-                      (config.upstash.endpoint = e.currentTarget.value),
-                  );
-                }}
-              ></input>
-            </ListItem>
-
+            {/* 备份名称放在最前面：先想好「存到哪个备份」，再填地址和令牌 */}
             <ListItem title={Locale.Settings.Sync.Config.UpStash.UserName}>
               <input
                 type="text"
@@ -593,6 +582,20 @@ function SyncConfigModal(props: { onClose?: () => void }) {
                 }}
               ></input>
             </ListItem>
+
+            <ListItem title={Locale.Settings.Sync.Config.UpStash.Endpoint}>
+              <input
+                type="text"
+                value={syncStore.upstash.endpoint}
+                onChange={(e) => {
+                  syncStore.update(
+                    (config) =>
+                      (config.upstash.endpoint = e.currentTarget.value),
+                  );
+                }}
+              ></input>
+            </ListItem>
+
             <ListItem title={Locale.Settings.Sync.Config.UpStash.Password}>
               <PasswordInput
                 value={syncStore.upstash.apiKey}
@@ -2762,6 +2765,29 @@ export function Settings() {
                 onClick={() => checkUpdate(true)}
               />
             )}
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.AutoUpdateSW.Title}
+            subTitle={Locale.Settings.AutoUpdateSW.SubTitle}
+          >
+            <div style={{ display: "flex", alignItems: "center" }}>
+              <input
+                type="checkbox"
+                aria-label={Locale.Settings.AutoUpdateSW.Title}
+                checked={config.autoUpdateSW !== false}
+                onChange={(e) =>
+                  config.update(
+                    (config) => (config.autoUpdateSW = e.currentTarget.checked),
+                  )
+                }
+              ></input>
+              <IconButton
+                icon={<ResetIcon />}
+                text={Locale.Settings.AutoUpdateSW.RefreshNow}
+                onClick={() => void refreshServiceWorkerCache()}
+              />
+            </div>
           </ListItem>
 
           <ListItem

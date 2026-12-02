@@ -339,6 +339,12 @@ const en: LocaleType = {
       Failed: "Update Failed.",
     },
     SendKey: "Send Key",
+    AutoUpdateSW: {
+      Title: "Auto-update cache",
+      SubTitle:
+        "On every page load, ask the server for its build id and refresh the Service Worker cache when it changed (turn off and a PWA may keep running an old version)",
+      RefreshNow: "Refresh now",
+    },
     LowMemory: {
       Title: "Low-memory mode",
       SubTitle:

@@ -22,7 +22,7 @@ export interface WebDavConfig {
 export type SyncStore = GetStoreState<typeof useSyncStore>;
 
 const DEFAULT_SYNC_STATE = {
-  provider: ProviderType.WebDAV,
+  provider: ProviderType.UpStash,
   /**
    * 是否经 /api/upstash 代理转发。
    * 默认关闭 = 浏览器直连 Upstash：少一次转发，连接复用也更好；

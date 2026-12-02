@@ -94,6 +94,9 @@ export const DEFAULT_CONFIG = {
   dontShowMaskSplashScreen: false, // dont show splash screen when create chat
   hideBuiltinMasks: false, // dont add builtin masks
 
+  /** 每次加载页面时比对服务器构建标识，不一致就清 SW 缓存并刷新 */
+  autoUpdateSW: true,
+
   // 界面元素开关
   showChatSubTitle: true, // 顶部「共 x 条消息」
   showRefreshTitleButton: true, // 顶部「刷新标题」按钮

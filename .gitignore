@@ -53,3 +53,5 @@ app/mcp/mcp_config.json
 
 # tempfile
 *.temp
+# 构建时生成（scripts/write-build-hash.mjs）
+public/build-hash.json

@@ -28,7 +28,7 @@ import {
 } from "../constant";
 
 import { Link, useNavigate } from "react-router-dom";
-import { clearServiceWorkerCache } from "../utils/pwa";
+import { refreshServiceWorkerCache } from "../utils/sw-version";
 import { isIOS, useMobileScreen } from "../utils";
 import dynamic from "next/dynamic";
 import { Selector, showConfirm } from "./ui-lib";
@@ -295,7 +295,8 @@ export function SideBar(props: { className?: string }) {
             text={shouldNarrow ? undefined : Locale.Chat.Actions.RefreshCache}
             className={styles["sidebar-bar-button"]}
             onClick={() => {
-              clearServiceWorkerCache();
+              // 先盖一层「正在刷新缓存…」，否则点了没反应、然后突然白屏
+              void refreshServiceWorkerCache();
             }}
             shadow
           />

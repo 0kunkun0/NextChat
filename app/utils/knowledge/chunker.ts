@@ -355,7 +355,18 @@ function subdivide(
   );
 }
 
-/** 合并只有标题没有正文的小节（反复合并直到没有过小的节） */
+/**
+ * 合并只有标题没有正文的小节（反复合并直到没有过小的节）。
+ *
+ * 合并**只在同一级标题之间**进行。以前是「有过小的节就并进下一节」，
+ * 于是一个很短的一级/二级标题会把下面第一个三级标题吞进来：
+ * 在片段选择器里勾选二级标题，实际内容却连带覆盖了第一个三级标题。
+ *
+ * 现在的规则：
+ *   - 下一节是同级 → 并进下一节（普通的小节合并）；
+ *   - 否则上一节是同级 → 并进上一节；
+ *   - 两个邻居都不是同级 → 保持独立（宁可短一点，也不能跨越标题层级）。
+ */
 function mergeTiny(
   lines: string[],
   sections: RawSection[],
@@ -365,27 +376,42 @@ function mergeTiny(
   if (!minChars || minChars <= 0) return sections;
 
   let list = sections.slice();
-  for (let guard = 0; guard < 50; guard++) {
+  /** 已经确认无法合并的节（按起始行记），避免死循环 */
+  const blocked = new Set<number>();
+
+  for (let guard = 0; guard < 200; guard++) {
     if (list.length <= 1) break;
-    const index = list.findIndex((s) => s.level > 0 && s.chars < minChars);
+    const index = list.findIndex(
+      (s) => s.level > 0 && s.chars < minChars && !blocked.has(s.startLine),
+    );
     if (index < 0) break;
 
     const tiny = list[index];
-    if (index + 1 < list.length) {
-      const next = list[index + 1];
+    const next = index + 1 < list.length ? list[index + 1] : null;
+    const prev = index > 0 ? list[index - 1] : null;
+
+    if (next && next.level === tiny.level) {
       list = [
         ...list.slice(0, index),
         combine(lines, tiny, next, tiny, paths),
         ...list.slice(index + 2),
       ];
-    } else {
-      const prev = list[index - 1];
+      continue;
+    }
+
+    if (prev && prev.level === tiny.level) {
       list = [
         ...list.slice(0, index - 1),
         combine(lines, prev, tiny, prev, paths),
+        ...list.slice(index + 1),
       ];
+      continue;
     }
+
+    // 邻居都不是同级：这一节就保持独立，别再尝试
+    blocked.add(tiny.startLine);
   }
+
   return list;
 }
 

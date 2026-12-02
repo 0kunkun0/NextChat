@@ -7,6 +7,7 @@ import type { Metadata, Viewport } from "next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { GoogleTagManager, GoogleAnalytics } from "@next/third-parties/google";
 import { getServerSideConfig } from "./config/server";
+import { SwVersionWatcher } from "./components/sw-version-watcher";
 
 export const metadata: Metadata = {
   title: "NextChat",
@@ -112,6 +113,8 @@ export default function RootLayout({
         <div id="boot-splash" aria-hidden="true">
           <i />
         </div>
+        {/* 构建标识比对：部署了新版本就自动清 SW 缓存并刷新（可在设置里关） */}
+        <SwVersionWatcher />
         {serverConfig?.isVercel && (
           <>
             <SpeedInsights />
