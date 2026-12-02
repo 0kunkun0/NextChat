@@ -1,7 +1,5 @@
+"use client";
 import { useEffect } from "react";
-
-import { useAppConfig } from "../store/config";
-import { checkBuildHash } from "../utils/sw-version";
 
 /**
  * 每次加载页面时检查「服务器是不是构建过新版本」。
@@ -9,22 +7,43 @@ import { checkBuildHash } from "../utils/sw-version";
  * 只有生产环境 + 开启了「自动更新缓存」才做；开发环境 chunk 一直在变，
  * 而且本来就不注册 SW。
  *
- * 检测到新版本时会清掉 SW 缓存并刷新页面（带「正在更新缓存…」遮罩）。
+ * 注意：**不要在模块顶层 import config store**。
+ * 这个组件挂在 `app/layout.tsx`（Server Component）里，会被 SSR 一遍；
+ * 一旦静态引入 store，`/_not-found` 预渲染时模块初始化顺序就变了，
+ * 会炸成 `ReferenceError: Cannot access 'y' before initialization`（循环初始化）。
+ * 所以在 effect 里动态 import —— 只在浏览器、只在实际需要时才加载。
  */
 export function SwVersionWatcher() {
-  const autoUpdateSW = useAppConfig((state) => state.autoUpdateSW);
-
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return;
-    if (autoUpdateSW === false) return;
+    if (typeof window === "undefined") return;
 
-    // 稍等一拍：别和首屏渲染抢网络
-    const timer = setTimeout(() => {
-      void checkBuildHash();
-    }, 1500);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    return () => clearTimeout(timer);
-  }, [autoUpdateSW]);
+    void (async () => {
+      try {
+        const [{ useAppConfig }, { checkBuildHash }] = await Promise.all([
+          import("../store/config"),
+          import("../utils/sw-version"),
+        ]);
+        if (cancelled) return;
+        if (useAppConfig.getState().autoUpdateSW === false) return;
+
+        // 稍等一拍：别和首屏渲染抢网络
+        timer = setTimeout(() => {
+          void checkBuildHash();
+        }, 1500);
+      } catch (e) {
+        console.warn("[SW] version watcher failed to start", e);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   return null;
 }

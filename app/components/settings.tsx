@@ -50,13 +50,7 @@ import Locale, {
   changeLang,
   getLang,
 } from "../locales";
-import {
-  copyToClipboard,
-  clientUpdate,
-  downloadAs,
-  semverCompare,
-} from "../utils";
-import Link from "next/link";
+import { copyToClipboard, downloadAs, semverCompare } from "../utils";
 import {
   ACCESS_CODE_PREFIX,
   Anthropic,
@@ -2694,19 +2688,6 @@ export function Settings() {
         </div>
       </div>
       <div className={styles["settings"]}>
-        {/* 知识库：放在最顶上，导入 / 维护 / 查看统计一眼就能点到 */}
-        <List>
-          <ListItem
-            title={Locale.Settings.Knowledge.Title}
-            subTitle={Locale.Settings.Knowledge.SubTitle}
-          >
-            <IconButton
-              text={Locale.Settings.Knowledge.Open}
-              onClick={() => setShowKnowledgeModal(true)}
-            />
-          </ListItem>
-        </List>
-
         <List>
           <ListItem title={Locale.Settings.Avatar}>
             <Popover
@@ -2733,8 +2714,25 @@ export function Settings() {
               </div>
             </Popover>
           </ListItem>
+        </List>
 
+        <SyncItems />
+
+        <List>
           <ListItem
+            title={Locale.Settings.Knowledge.Title}
+            subTitle={Locale.Settings.Knowledge.SubTitle}
+          >
+            <IconButton
+              text={Locale.Settings.Knowledge.Open}
+              onClick={() => setShowKnowledgeModal(true)}
+            />
+          </ListItem>
+        </List>
+
+        {/* 通用设置：不能放进上面那些卡片里（List 不能嵌套 List） */}
+        <List>
+          {/*<ListItem
             title={Locale.Settings.Update.Version(currentVersion ?? "unknown")}
             subTitle={
               checkingUpdate
@@ -2765,7 +2763,7 @@ export function Settings() {
                 onClick={() => checkUpdate(true)}
               />
             )}
-          </ListItem>
+          </ListItem>*/}
 
           <ListItem
             title={Locale.Settings.AutoUpdateSW.Title}
@@ -3057,8 +3055,6 @@ export function Settings() {
           </ListItem>
         </List>
 
-        <SyncItems />
-
         <List>
           <ListItem
             title={Locale.Settings.Mask.Splash.Title}
@@ -3131,7 +3127,7 @@ export function Settings() {
         </List>
 
         <List id={SlotID.CustomModel}>
-          {saasStartComponent}
+          {/*saasStartComponent*/}
           {accessCodeComponent}
 
           {!accessStore.hideUserApiKey && (
