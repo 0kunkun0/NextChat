@@ -3171,6 +3171,12 @@ function _Chat() {
                                           current.mask.context.concat();
                                       },
                                     );
+                                    /**
+                                     * 编辑是用户明确动作：立刻落盘。
+                                     * 否则 150ms 合并窗口里切走应用 / 标签页被系统回收，
+                                     * 这次修改就丢了（退出会话再回来会看到旧内容）。
+                                     */
+                                    chatStore.flushPersistence();
                                   }}
                                 ></IconButton>
                               </div>

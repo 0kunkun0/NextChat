@@ -23,6 +23,36 @@ import { indexedDBStorage } from "./indexedDB-storage";
 /** 写盘合并窗口：流式输出时每秒会触发几十次 set，没必要每次都整包写 */
 const WRITE_DELAY = 500;
 
+/**
+ * 聊天历史（唯一的大 store）的合并窗口。
+ *
+ * 不用 500ms：用户编辑完消息、切走应用、标签页被系统回收，都可能落在窗口里 →
+ * 最后那一次修改直接丢。150ms 仍然能把流式输出（store 层已按 100ms 合并）
+ * 压成一次写，丢数据的窗口缩到可以忽略。
+ */
+const CHAT_WRITE_DELAY = 150;
+
+/**
+ * 「小 store」：配置、同步配置、提示词、面具这些只有几 KB，
+ * 没必要等合并窗口 —— 用户点一下开关就应该落盘（否则切走应用就丢了）。
+ */
+const SMALL_STORES = new Set([
+  "app-config",
+  "sync",
+  "chat-update",
+  "chat-next-web-plugin",
+  "prompt-store",
+  "mask-store",
+  "access-control",
+  "sd-list",
+  "mcp-store",
+]);
+
+function delayForStore(name: string): number {
+  if (SMALL_STORES.has(name)) return 0;
+  return CHAT_WRITE_DELAY;
+}
+
 type Pending = {
   value: unknown;
   timer?: ReturnType<typeof setTimeout>;
@@ -72,7 +102,15 @@ class ObjectPersistStorage<S = any> implements PersistStorage<S> {
       return;
     }
 
-    entry.timer = setTimeout(() => this.flush(name), WRITE_DELAY);
+    const delay = delayForStore(name);
+    if (delay === 0) {
+      // 小 store：一个微任务就写（不含定时器，后台标签页也能落盘）
+      entry.microtask = true;
+      Promise.resolve().then(() => this.flush(name));
+      return;
+    }
+
+    entry.timer = setTimeout(() => this.flush(name), delay);
   }
 
   removeItem(name: string): Promise<void> {
@@ -124,6 +162,8 @@ if (typeof window !== "undefined") {
   };
 
   window.addEventListener("pagehide", flush);
+  // 切到别的应用 / 点别的窗口：iOS 上很可能再也不回来，先把缓冲写掉
+  window.addEventListener("blur", flush);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       flush();

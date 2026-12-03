@@ -76,7 +76,7 @@ class IndexedDBStorage implements StateStorage {
       return;
     }
 
-    set(name, value).catch((error) => {
+    const fallback = (error: unknown) => {
       console.warn(
         "[Storage] failed to write, fallback to localStorage",
         error,
@@ -86,7 +86,21 @@ class IndexedDBStorage implements StateStorage {
       } catch (e) {
         console.error("[Storage] failed to write to localStorage too", e);
       }
-    });
+    };
+
+    try {
+      /**
+       * idb-keyval 在 `indexedDB` 不可用时（隐私模式 / 测试环境 / 被禁用）
+       * 是**同步抛错**的，只挂 `.catch` 接不住 —— 会冒泡成未捕获异常，
+       * 把页面（或测试进程）直接搞崩。这里两种都兜住。
+       */
+      const result = set(name, value);
+      if (result && typeof (result as any).catch === "function") {
+        (result as any).catch(fallback);
+      }
+    } catch (error) {
+      fallback(error);
+    }
   }
 
   public async getItem(name: string): Promise<string | null> {

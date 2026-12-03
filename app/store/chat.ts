@@ -457,6 +457,8 @@ export const useChatStore = createPersistStore(
         set({
           currentSessionIndex: index,
         });
+        // 切走之前先落盘：编辑完消息马上切到别的会话，不能把修改留在缓冲里
+        get().flushPersistence();
       },
 
       moveSession(from: number, to: number) {
@@ -562,6 +564,8 @@ export const useChatStore = createPersistStore(
           currentSessionIndex: nextIndex,
           sessions,
         }));
+        // 删除是明确动作：马上写盘
+        get().flushPersistence();
 
         showToast(
           Locale.Home.DeleteToast,
@@ -719,6 +723,8 @@ export const useChatStore = createPersistStore(
           ]);
           session.lastUpdate = Date.now();
         });
+        // 用户消息必须马上落盘：发送后立刻切走 / 被杀掉也不能丢
+        get().flushPersistence();
 
         // 回复始终紧跟在它对应的 user 消息后面。
         // 历史组装较慢时用户可能已经发了下一条，直接 push 到末尾会把顺序搞乱。

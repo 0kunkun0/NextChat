@@ -64,6 +64,15 @@ function writeLocalHash(hash: string) {
  * @param options.reload 不一致时清缓存并刷新（默认 true）
  * @returns true = 检测到新版本（已触发刷新 / 已清理缓存）
  */
+/**
+ * 把服务器当前的构建标识记到本地（拿不到就记空字符串 = 下次当“首次运行”，不刷新）。
+ * 手动「刷新缓存」和自动更新都会先调用它，避免刷新后再次触发。
+ */
+export async function rememberCurrentBuildHash(): Promise<void> {
+  const hash = await fetchBuildHash();
+  writeLocalHash(hash ?? "");
+}
+
 /** 构建标识比对的判定结果（纯函数，便于单测） */
 export type BuildHashDecision = "unknown" | "first-run" | "same" | "changed";
 
@@ -132,6 +141,14 @@ export async function refreshServiceWorkerCache(options: RefreshOptions = {}) {
     console.warn("[PWA] failed to clear caches", e);
   }
 
+  /**
+   * 关键：**先把本地记录的构建标识更新掉，再刷新页面**。
+   *
+   * 以前这里没更新，于是刷新后下一次加载会发现「本地哈希 ≠ 服务器哈希」，
+   * 又自动刷新一次 —— 用户看到的就是“点了刷新，页面自己又刷了一遍”。
+   */
+  await rememberCurrentBuildHash();
+
   if (options.reload === false) {
     hideRefreshOverlay();
     refreshing = false;
@@ -140,6 +157,9 @@ export async function refreshServiceWorkerCache(options: RefreshOptions = {}) {
 
   // 给用户看一眼提示（不然「点了立刻白屏」会让人以为崩了）
   await new Promise((resolve) => setTimeout(resolve, 250));
+  // 正常会 reload 把状态清掉；万一 reload 被拦（比如测试环境），
+  // 这里也放开锁，用户还能再点一次
+  refreshing = false;
   if (typeof location !== "undefined") {
     // reload 之后遮罩自然消失
     location.reload();

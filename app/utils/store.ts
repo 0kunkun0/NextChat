@@ -18,6 +18,11 @@ type MakeUpdater<T> = {
   _hasHydrated: boolean;
 
   markUpdate: () => void;
+  /**
+   * 立刻把缓冲的写入落盘。
+   * 用户编辑 / 切换会话 / 改设置之后调用，避免「刚改完就切走 → 丢修改」。
+   */
+  flushPersistence: () => void;
   update: Updater<T>;
   setHasHydrated: (state: boolean) => void;
 };
@@ -67,6 +72,9 @@ export function createPersistStore<T extends object, M>(
               set({ lastUpdateTime: Date.now() } as Partial<
                 T & M & MakeUpdater<T>
               >);
+            },
+            flushPersistence() {
+              persistStorage.flushAll();
             },
             update(updater) {
               const state = deepClone(get());

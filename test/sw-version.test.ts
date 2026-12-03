@@ -120,3 +120,60 @@ describe("刷新遮罩", () => {
     expect(document.getElementById("sw-refresh-overlay")).toBeNull();
   });
 });
+describe("手动刷新缓存：刷新前先更新本地哈希", () => {
+  const originalLocation = Object.getOwnPropertyDescriptor(window, "location");
+
+  afterEach(() => {
+    if (originalLocation) {
+      Object.defineProperty(window, "location", originalLocation);
+    }
+    jest.useRealTimers();
+  });
+
+  test("刷新后本地哈希 = 服务器哈希（不会再自动刷第二次）", async () => {
+    jest.useFakeTimers();
+    const reload = jest.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { reload },
+    });
+
+    window.localStorage.setItem("sw-build-hash", "build-old");
+    mockBuildHash({ hash: "build-new" });
+
+    const { refreshServiceWorkerCache } = await import(
+      "../app/utils/sw-version"
+    );
+
+    const promise = refreshServiceWorkerCache({ reload: true });
+    await jest.advanceTimersByTimeAsync(400);
+    await promise;
+
+    // 关键：刷新前已经把新哈希写回，否则下一次加载会再次判定“版本变了”
+    expect(window.localStorage.getItem("sw-build-hash")).toBe("build-new");
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  test("拿不到服务器哈希时写成空串（下次当首次运行，不自动刷）", async () => {
+    jest.useFakeTimers();
+    const reload = jest.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { reload },
+    });
+
+    window.localStorage.setItem("sw-build-hash", "build-old");
+    mockBuildHash({}, false);
+
+    const { refreshServiceWorkerCache } = await import(
+      "../app/utils/sw-version"
+    );
+
+    const promise = refreshServiceWorkerCache({ reload: true });
+    await jest.advanceTimersByTimeAsync(400);
+    await promise;
+
+    expect(window.localStorage.getItem("sw-build-hash")).toBe("");
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
