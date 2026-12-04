@@ -12,9 +12,24 @@ import {
   sessionSecretConfigured,
   verifySession,
 } from "@/app/utils/server/session";
-import { normalizeUsername, readUsersDb } from "@/app/utils/server/users-db";
+import {
+  normalizeUsername,
+  readUsersDb,
+  recordLogin,
+  writeUsersDb,
+} from "@/app/utils/server/users-db";
 
 export const runtime = "nodejs";
+
+/** 从请求头里取客户端 IP（Railway 走 x-forwarded-for） */
+function clientIp(req: NextRequest): string {
+  const real = req.headers.get("x-real-ip");
+  const forwarded = req.headers.get("x-forwarded-for");
+  return (
+    String(real ?? (forwarded ? forwarded.split(",")[0] : "")).trim() ||
+    "unknown"
+  );
+}
 
 function fail(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
@@ -68,6 +83,15 @@ export async function POST(req: NextRequest) {
   const role = user.role === "admin" ? "admin" : "user";
   const token = await signSession(username, Date.now(), role);
   if (!token) return fail(500, "server-not-configured");
+
+  // 记一条登录记录（时间 + IP，只留最近 10 条），账号页 / 控制台都能看到
+  recordLogin(user, clientIp(req), "web");
+  try {
+    await writeUsersDb(db);
+  } catch (e) {
+    // 记录登录失败不影响登录本身
+    console.warn("[Auth] failed to record login", e);
+  }
 
   const quota = computeQuota(db, { username });
 

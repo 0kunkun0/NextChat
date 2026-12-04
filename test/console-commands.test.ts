@@ -316,3 +316,76 @@ describe("控制台：辅助命令与未知命令", () => {
     expect(result.role).toBeUndefined();
   });
 });
+
+describe("控制台：登录记录（get status / list user status）", () => {
+  function depsWithIp(ip = "1.2.3.4") {
+    const saved: string[] = [];
+    const deps: ConsoleDeps = {
+      save: async (db) => {
+        saved.push(db.users.admin?.logins?.[0]?.ip ?? "");
+      },
+      signToken: async (username, role) => `token:${username}:${role}`,
+      ip,
+    };
+    return { deps, saved };
+  }
+
+  test("登录会记录时间和 IP", async () => {
+    const { deps } = depsWithIp("9.9.9.9");
+    const db = await seededDb();
+    await run(`login admin ${ADMIN_DEFAULT_PASSWORD}`, db, null, deps);
+
+    expect(db.users.admin.logins).toHaveLength(1);
+    expect(db.users.admin.logins![0].ip).toBe("9.9.9.9");
+    expect(db.users.admin.logins![0].via).toBe("console");
+  });
+
+  test("只保留最近 10 条", async () => {
+    const { deps } = depsWithIp();
+    const db = await seededDb();
+    for (let i = 0; i < 12; i += 1) {
+      await run(`login admin ${ADMIN_DEFAULT_PASSWORD}`, db, null, deps);
+    }
+    expect(db.users.admin.logins).toHaveLength(10);
+  });
+
+  test("get status 需要登录，并输出 IP", async () => {
+    const { deps } = depsWithIp("5.5.5.5");
+    const db = await seededDb();
+    await run(`login admin ${ADMIN_DEFAULT_PASSWORD}`, db, null, deps);
+
+    expect((await run("get status", db, null, deps)).lines.join("")).toContain(
+      "请先登录",
+    );
+
+    const result = await run("get status", db, ADMIN, deps);
+    const text = result.lines.join("\n");
+    expect(text).toContain("5.5.5.5");
+    expect(text).toContain("登录");
+  });
+
+  test("list user status 仅管理员可用，列出所有用户", async () => {
+    const { deps } = depsWithIp("8.8.8.8");
+    const db = await seededDb();
+    await run("add user alice alice-pass", db, ADMIN, deps);
+    await run(`login admin ${ADMIN_DEFAULT_PASSWORD}`, db, null, deps);
+    await run("login alice alice-pass", db, null, deps);
+
+    const denied = await run(
+      "list user status",
+      db,
+      {
+        username: "alice",
+        role: "user",
+      },
+      deps,
+    );
+    expect(denied.lines.join("")).toContain("管理员权限");
+
+    const result = await run("list user status", db, ADMIN, deps);
+    const text = result.lines.join("\n");
+    expect(text).toContain("admin");
+    expect(text).toContain("alice");
+    expect(text).toContain("8.8.8.8");
+  });
+});

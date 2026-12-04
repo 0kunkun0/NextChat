@@ -1,6 +1,11 @@
 import { helpLines } from "../console-help";
 import { hashPassword, isPasswordAcceptable, verifyPassword } from "./password";
-import { clampLimit, type UsersDb } from "./users-db";
+import {
+  clampLimit,
+  recordLogin,
+  type LoginRecord,
+  type UsersDb,
+} from "./users-db";
 import { computeQuota, dayKey } from "./quota";
 import { normalizeUsername, MAX_DAILY_TOKEN_LIMIT } from "./users-db";
 
@@ -58,6 +63,8 @@ export type ConsoleResult = {
 export type ConsoleDeps = {
   /** 持久化用户库（由路由注入 Upstash 写入） */
   save: (db: UsersDb) => Promise<void>;
+  /** 客户端 IP（写登录记录用） */
+  ip?: string;
   /** 签发控制台会话令牌 */
   signToken: (username: string, role: ConsoleRole) => Promise<string | null>;
 };
@@ -94,6 +101,25 @@ export function tokenize(line: string): string[] {
   }
   if (current) tokens.push(current);
   return tokens;
+}
+
+/** 登录记录 → 控制台输出（时间 + IP，最近 10 条） */
+function formatLoginHistory(
+  username: string,
+  logins: LoginRecord[] | undefined,
+): string[] {
+  const records = logins ?? [];
+  if (records.length === 0) {
+    return [`${username}：还没有登录记录`];
+  }
+  return [
+    `${username} 最近 ${records.length} 次登录（保留 10 条）：`,
+    ...records.map((record) => {
+      const time = new Date(record.at).toLocaleString();
+      const via = record.via === "console" ? "控制台" : "网页";
+      return `  ${time}    ${record.ip || "未知 IP"}    ${via}`;
+    }),
+  ];
 }
 
 function formatLimit(limit: number): string {
@@ -206,6 +232,10 @@ export async function executeConsoleCommand(
     if (!token) {
       return error("服务端未配置会话密钥（AUTH_SECRET / REMOTE_CTRL_TOKEN）");
     }
+    // 记一条登录（时间 + IP），只保留最近 10 条
+    recordLogin(user, deps.ip, "console", now);
+    await deps.save(db);
+
     const quota = computeQuota(db, { username: user.username }, now);
     return {
       lines: [
@@ -226,6 +256,34 @@ export async function executeConsoleCommand(
       user: "",
       role: undefined,
     };
+  }
+
+  if (lower === "get" && args[0]?.toLowerCase() === "status") {
+    const notLoggedIn = requireLogin(principal);
+    if (notLoggedIn) return notLoggedIn;
+    const user = db.users[principal!.username];
+    if (!user) return error("当前账号不存在（可能已被管理员删除）");
+    return { lines: formatLoginHistory(user.username, user.logins) };
+  }
+
+  if (
+    lower === "list" &&
+    args[0]?.toLowerCase() === "user" &&
+    args[1]?.toLowerCase() === "status"
+  ) {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+
+    const users = Object.values(db.users).sort((a, b) =>
+      a.username.localeCompare(b.username),
+    );
+    if (users.length === 0) return { lines: ["（还没有任何用户）"] };
+
+    const lines: string[] = [];
+    for (const user of users) {
+      lines.push(...formatLoginHistory(user.username, user.logins), "");
+    }
+    return { lines };
   }
 
   if (lower === "get" && args[0]?.toLowerCase() === "limit") {

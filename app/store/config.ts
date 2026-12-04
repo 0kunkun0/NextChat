@@ -89,6 +89,23 @@ export const DEFAULT_CONFIG = {
   /** 在气泡下方的时间旁边显示服务端返回的 token 消耗 */
   showTokenUsage: true,
 
+  /**
+   * 输入框上方「网页搜索」开关（默认关闭）。开启后每次提问先调 DeepSeek
+   * 搜索接口，把结果作为 system 消息喂给模型。
+   */
+  webSearchEnabled: false,
+
+  /**
+   * 输入框「+」菜单里各动作是否显示（默认都显示）。
+   * 手机上按钮太多时可以关掉一部分。
+   */
+  showUploadImageAction: true,
+  showThemeAction: true,
+  showPromptAction: true,
+  showMaskAction: true,
+  showModelAction: true,
+  showShortcutKeyAction: true,
+
   disablePromptHint: false,
 
   dontShowMaskSplashScreen: false, // dont show splash screen when create chat
@@ -236,7 +253,7 @@ export const useAppConfig = createPersistStore(
   }),
   {
     name: StoreKey.Config,
-    version: 4.2,
+    version: 4.3,
 
     merge(persistedState, currentState) {
       const state = persistedState as ChatConfig | undefined;

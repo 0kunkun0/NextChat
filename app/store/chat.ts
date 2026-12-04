@@ -642,6 +642,8 @@ export const useChatStore = createPersistStore(
           }>;
           tokens: number;
         },
+        /** 联网搜索结果的 system 提示词（已拼好，不写进会话记录） */
+        webSearchPrompt?: string,
       ) {
         const session = get().currentSession();
         const modelConfig = session.mask.modelConfig;
@@ -757,7 +759,13 @@ export const useChatStore = createPersistStore(
         try {
           const recentMessages =
             await get().getMessagesWithMemory(historyEndIndex);
-          sendMessages = recentMessages.concat(userMessage);
+          sendMessages = webSearchPrompt
+            ? [
+                { role: "system" as const, content: webSearchPrompt },
+                ...recentMessages,
+                userMessage,
+              ]
+            : recentMessages.concat(userMessage);
         } catch (error) {
           // 用户已经点了停止：直接把占位删掉，不必再报错
           // （注意先判断再 remove，remove 会把取消标记清掉）

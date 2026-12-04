@@ -31,6 +31,16 @@ async function readDb() {
   }
 }
 
+/** 从请求头里取客户端 IP（登录记录用） */
+function clientIp(req: NextRequest): string {
+  const real = req.headers.get("x-real-ip");
+  const forwarded = req.headers.get("x-forwarded-for");
+  return (
+    String(real ?? (forwarded ? forwarded.split(",")[0] : "")).trim() ||
+    "unknown"
+  );
+}
+
 function unauthorized() {
   return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 }

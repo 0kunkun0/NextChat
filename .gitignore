@@ -56,3 +56,7 @@ app/mcp/mcp_config.json
 *.tmp
 # 构建时生成（scripts/write-build-hash.mjs）
 public/build-hash.json
+
+# Python 命令行工具的缓存（tools/nextchat-console）
+__pycache__/
+*.pyc

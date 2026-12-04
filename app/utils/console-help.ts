@@ -16,6 +16,7 @@ export const CONSOLE_HELP: HelpItem[] = [
   { usage: "login <user> <pwd>", description: "登录并获取会话令牌" },
   { usage: "logout", description: "退出登录" },
   { usage: "get limit", description: "查看自己的每日 token 额度" },
+  { usage: "get status", description: "查看自己的登录时间与 IP（最近 10 条）" },
   { usage: "set password <pwd>", description: "修改自己的密码" },
   { usage: "save", description: "确认保存（修改会实时写库）" },
   {
@@ -24,6 +25,11 @@ export const CONSOLE_HELP: HelpItem[] = [
     admin: true,
   },
   { usage: "list user", description: "列出所有用户及今日用量", admin: true },
+  {
+    usage: "list user status",
+    description: "列出所有用户的登录时间与 IP（最近 10 条）",
+    admin: true,
+  },
   { usage: "get user <user>", description: "查看单个用户", admin: true },
   {
     usage: "set user limit <user> <limit>",

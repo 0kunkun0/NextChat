@@ -37,6 +37,12 @@ const en: LocaleType = {
     SubTitle: (count: number) => `${count} messages`,
     InputRestored:
       "The system removed your text — it has been restored automatically",
+    WebSearch: {
+      Title: "Web search",
+      SubTitle:
+        "Search the web first and answer with the results (DeepSeek search API)",
+      Found: (count: number) => `Searched the web: ${count} results`,
+    },
     Quota: {
       Blocked: (used: number, limit: number, resetAt: string) =>
         `Daily quota used up (${used}/${
@@ -315,6 +321,36 @@ const en: LocaleType = {
       All: "All Languages",
     },
     Avatar: "Avatar",
+    InputActions: {
+      Title: "Input buttons",
+      SubTitle:
+        "Hide individual buttons in the input menu (all visible by default)",
+      UploadImageAction: {
+        Title: 'Show "Upload image"',
+        SubTitle:
+          'When off, send images through "Upload file" (preview still works)',
+      },
+      ThemeAction: {
+        Title: "Show theme",
+        SubTitle: "Theme switch in the + menu",
+      },
+      PromptAction: {
+        Title: "Show prompts",
+        SubTitle: "Prompt shortcut in the + menu",
+      },
+      MaskAction: {
+        Title: "Show masks",
+        SubTitle: "Masks entry in the + menu",
+      },
+      ModelAction: {
+        Title: "Show model",
+        SubTitle: "Model selector in the + menu",
+      },
+      ShortcutKeyAction: {
+        Title: "Show keyboard shortcuts",
+        SubTitle: "Keyboard shortcut help entry",
+      },
+    },
     Console: {
       Title: "Admin console",
       SubTitle: "Open a command prompt to manage accounts (admin)",
@@ -794,6 +830,8 @@ const en: LocaleType = {
         Title: "Prompt List",
         Add: "Add One",
         Search: "Search Prompts",
+        DeleteConfirm: (title: string) =>
+          `Delete the prompt "${title}"? This cannot be undone.`,
       },
       EditModal: {
         Title: "Edit Prompt",

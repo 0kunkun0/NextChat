@@ -26,6 +26,18 @@ export type UserRecord = {
   note?: string;
   /** 角色：管理控制台里 admin 才能管理其它账号 */
   role?: "admin" | "user";
+  /** 最近登录记录（时间 + IP，只保留最近 10 条） */
+  logins?: LoginRecord[];
+};
+
+/** 一条登录记录 */
+export type LoginRecord = {
+  /** 时间戳（毫秒） */
+  at: number;
+  /** 客户端 IP */
+  ip?: string;
+  /** 来源：web = 网页账号登录，console = 控制台 login 命令 */
+  via?: "web" | "console";
 };
 
 /** 一条用量记录：按「自然日」累加 */
@@ -147,6 +159,34 @@ export function normalizeDb(input: unknown): UsersDb {
   }
 
   return db;
+}
+
+export const MAX_LOGIN_RECORDS = 10;
+
+/** 登录记录：只留最近 10 条，脏数据直接丢掉 */
+export function normalizeLogins(input: unknown): LoginRecord[] {
+  if (!Array.isArray(input)) return [];
+  return input
+    .filter((item) => item && typeof item === "object")
+    .map((item: any) => ({
+      at: Number(item.at) || 0,
+      ip: typeof item.ip === "string" ? item.ip : undefined,
+      via: item.via === "console" ? ("console" as const) : ("web" as const),
+    }))
+    .filter((item) => item.at > 0)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, MAX_LOGIN_RECORDS);
+}
+
+/** 记录一次登录（就地修改，调用方负责写库） */
+export function recordLogin(
+  user: { logins?: LoginRecord[] },
+  ip: string | undefined,
+  via: LoginRecord["via"],
+  now = Date.now(),
+): void {
+  const previous = normalizeLogins(user.logins);
+  user.logins = [{ at: now, ip, via }, ...previous].slice(0, MAX_LOGIN_RECORDS);
 }
 
 /** 限额夹到 [-1, 1e8]，非 -1 的负数按 0 处理 */

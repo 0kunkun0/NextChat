@@ -47,6 +47,7 @@ import QualityIcon from "../icons/hd.svg";
 import StyleIcon from "../icons/palette.svg";
 import PluginIcon from "../icons/plugin.svg";
 import ShortcutkeyIcon from "../icons/shortcutkey.svg";
+import GlobeIcon from "../icons/globe.svg";
 import McpToolIcon from "../icons/tool.svg";
 import HeadphoneIcon from "../icons/headphone.svg";
 import {
@@ -70,6 +71,10 @@ import { useSyncStore } from "../store/sync";
 import { useKnowledgeStore } from "../store/knowledge";
 import { useScrollTargetStore } from "../store/scroll-target";
 import { useAuthStore } from "../store/auth";
+import {
+  buildWebSearchPrompt,
+  webSearchFailureMessage,
+} from "../utils/web-search";
 import { clearDraft, createDraftWriter, readDraft } from "../utils/draft";
 import { PINNED_BUDGET_TOKENS } from "../utils/knowledge/retrieval";
 import { filterValidSectionIds } from "../utils/knowledge/affected";
@@ -1048,7 +1053,7 @@ export function ChatActions(props: {
           icon={<SettingsIcon />}
         />
 
-        {showUploadImage && (
+        {showUploadImage && config.showUploadImageAction && (
           <ChatAction
             onClick={props.uploadImage}
             text={Locale.Chat.InputActions.UploadImage}
@@ -1062,35 +1067,41 @@ export function ChatActions(props: {
             icon={<UploadIcon />}
           />
         )}
-        <ChatAction
-          onClick={nextTheme}
-          text={Locale.Chat.InputActions.Theme[theme]}
-          icon={
-            <>
-              {theme === Theme.Auto ? (
-                <AutoIcon />
-              ) : theme === Theme.Light ? (
-                <LightIcon />
-              ) : theme === Theme.Dark ? (
-                <DarkIcon />
-              ) : null}
-            </>
-          }
-        />
+        {config.showThemeAction && (
+          <ChatAction
+            onClick={nextTheme}
+            text={Locale.Chat.InputActions.Theme[theme]}
+            icon={
+              <>
+                {theme === Theme.Auto ? (
+                  <AutoIcon />
+                ) : theme === Theme.Light ? (
+                  <LightIcon />
+                ) : theme === Theme.Dark ? (
+                  <DarkIcon />
+                ) : null}
+              </>
+            }
+          />
+        )}
 
-        <ChatAction
-          onClick={props.showPromptHints}
-          text={Locale.Chat.InputActions.Prompt}
-          icon={<PromptIcon />}
-        />
+        {config.showPromptAction && (
+          <ChatAction
+            onClick={props.showPromptHints}
+            text={Locale.Chat.InputActions.Prompt}
+            icon={<PromptIcon />}
+          />
+        )}
 
-        <ChatAction
-          onClick={() => {
-            navigate(Path.Masks);
-          }}
-          text={Locale.Chat.InputActions.Masks}
-          icon={<MaskIcon />}
-        />
+        {config.showMaskAction && (
+          <ChatAction
+            onClick={() => {
+              navigate(Path.Masks);
+            }}
+            text={Locale.Chat.InputActions.Masks}
+            icon={<MaskIcon />}
+          />
+        )}
 
         {/*<ChatAction
           text={Locale.Chat.InputActions.Clear}
@@ -1107,13 +1118,15 @@ export function ChatActions(props: {
           }}
         />*/}
 
-        <ChatAction
-          onClick={() => setShowModelSelector(true)}
-          text={currentModelName}
-          icon={<RobotIcon />}
-        />
+        {config.showModelAction && (
+          <ChatAction
+            onClick={() => setShowModelSelector(true)}
+            text={currentModelName}
+            icon={<RobotIcon />}
+          />
+        )}
 
-        {showModelSelector && (
+        {config.showModelAction && showModelSelector && (
           <Selector
             defaultSelectedValue={`${currentModel}@${currentProviderName}`}
             items={models.map((m) => ({
@@ -1259,7 +1272,7 @@ export function ChatActions(props: {
           />
         )}
 
-        {!isMobileScreen && (
+        {!isMobileScreen && config.showShortcutKeyAction && (
           <ChatAction
             onClick={() => props.setShowShortcutKeyModal(true)}
             text={Locale.Chat.ShortcutKey.Title}
@@ -1891,9 +1904,43 @@ function _Chat() {
       return;
     }
 
+    /**
+     * 联网搜索：开启时先调服务端 /api/search（DeepSeek 的 /v1/tools/search），
+     * 把结果拼成 system 提示词随问题一起发出去。
+     *
+     * 搜索失败不阻断发送 —— 只是退化成普通对话，并提示一句。
+     */
+    let webSearchPrompt: string | undefined;
+    if (config.webSearchEnabled && userInput.trim()) {
+      try {
+        const res = await fetch("/api/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: userInput.slice(0, 128), count: 6 }),
+        });
+        const data = await res.json().catch(() => null);
+
+        if (!res.ok || !data?.results?.length) {
+          showToast(webSearchFailureMessage(data?.error ?? res.status));
+        } else {
+          webSearchPrompt = buildWebSearchPrompt(userInput, data.results);
+          showToast(Locale.Chat.WebSearch.Found(data.results.length));
+        }
+      } catch (e) {
+        showToast(webSearchFailureMessage(e));
+      }
+    }
+
     setIsLoading(true);
     chatStore
-      .onUserInput(userInput, attachImages, false, attachFiles, knowledge)
+      .onUserInput(
+        userInput,
+        attachImages,
+        false,
+        attachFiles,
+        knowledge,
+        webSearchPrompt,
+      )
       .catch((error) => {
         // 正常情况下 onUserInput 内部已经吞掉了发送错误（消息先落库再发），
         // 这里只是兜底，避免出现 unhandled rejection 把页面带崩。
@@ -3597,6 +3644,28 @@ function _Chat() {
                 }}
                 statusOf={(id) => attachStatus[id]}
               />
+
+              {/* 联网搜索开关：默认灰，开启变蓝（DeepSeek /v1/tools/search） */}
+              <div className={styles["web-search-bar"]}>
+                <button
+                  type="button"
+                  className={clsx(styles["web-search-toggle"], {
+                    [styles["web-search-toggle-on"]]: config.webSearchEnabled,
+                  })}
+                  aria-pressed={config.webSearchEnabled === true}
+                  aria-label={Locale.Chat.WebSearch.Title}
+                  title={Locale.Chat.WebSearch.SubTitle}
+                  onClick={() =>
+                    config.update(
+                      (config) =>
+                        (config.webSearchEnabled = !config.webSearchEnabled),
+                    )
+                  }
+                >
+                  <GlobeIcon />
+                  <span>{Locale.Chat.WebSearch.Title}</span>
+                </button>
+              </div>
 
               <ChatActions
                 uploadImage={uploadImage}

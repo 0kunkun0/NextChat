@@ -1061,3 +1061,45 @@
   gap: 8px;
   padding: 4px 0 8px;
 }
+
+/* ------------------------- 联网搜索开关（输入框上方） ------------------------- */
+.web-search-bar {
+  display: flex;
+  align-items: center;
+  padding: 2px 4px 4px;
+}
+
+.web-search-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-in-light);
+  background: transparent;
+  color: var(--black);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.web-search-toggle:hover {
+  opacity: 1;
+}
+
+/* 开启状态：蓝色（和主色一致，浅色/深色主题都看得清） */
+.web-search-toggle-on {
+  background: #1d93ab;
+  border-color: #1d93ab;
+  color: #fff;
+  opacity: 1;
+}
+
+.web-search-toggle-on:hover {
+  background: #17809a;
+}

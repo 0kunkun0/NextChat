@@ -263,7 +263,14 @@ function UserPromptModal(props: { onClose?: () => void }) {
                     <IconButton
                       icon={<ClearIcon />}
                       className={styles["user-prompt-button"]}
-                      onClick={() => promptStore.remove(v.id!)}
+                      onClick={async () => {
+                        // 快捷指令删了没法恢复（只能手动重建），先确认一下
+                        const ok = await showConfirm(
+                          Locale.Settings.Prompt.Modal.DeleteConfirm(v.title),
+                        );
+                        if (!ok) return;
+                        promptStore.remove(v.id!);
+                      }}
                     />
                   )}
                   {v.isUser ? (
@@ -2744,6 +2751,115 @@ export function Settings() {
               }
               onClick={() => setShowAccountModal(true)}
             />
+          </ListItem>
+
+          {/* 输入框「+」菜单里各按钮的显示开关（默认都显示） */}
+          <ListItem
+            title={Locale.Settings.InputActions.Title}
+            subTitle={Locale.Settings.InputActions.SubTitle}
+          >
+            <span />
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.UploadImageAction.Title}
+            subTitle={Locale.Settings.InputActions.UploadImageAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.UploadImageAction.Title}
+              checked={config.showUploadImageAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showUploadImageAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.ThemeAction.Title}
+            subTitle={Locale.Settings.InputActions.ThemeAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.ThemeAction.Title}
+              checked={config.showThemeAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showThemeAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.PromptAction.Title}
+            subTitle={Locale.Settings.InputActions.PromptAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.PromptAction.Title}
+              checked={config.showPromptAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showPromptAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.MaskAction.Title}
+            subTitle={Locale.Settings.InputActions.MaskAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.MaskAction.Title}
+              checked={config.showMaskAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) => (config.showMaskAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.ModelAction.Title}
+            subTitle={Locale.Settings.InputActions.ModelAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.ModelAction.Title}
+              checked={config.showModelAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showModelAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.ShortcutKeyAction.Title}
+            subTitle={Locale.Settings.InputActions.ShortcutKeyAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.ShortcutKeyAction.Title}
+              checked={config.showShortcutKeyAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showShortcutKeyAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
           </ListItem>
 
           {/* 管理控制台：命令在服务端执行，命令行工具用的是同一个接口 */}

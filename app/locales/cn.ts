@@ -34,6 +34,11 @@ const cn = {
   Chat: {
     SubTitle: (count: number) => `共 ${count} 条对话`,
     InputRestored: "检测到输入内容被系统误删，已自动恢复",
+    WebSearch: {
+      Title: "联网搜索",
+      SubTitle: "开启后会先搜索网页，用搜索结果回答问题（DeepSeek 搜索 API）",
+      Found: (count: number) => `已联网搜索到 ${count} 条结果`,
+    },
     Quota: {
       Blocked: (used: number, limit: number, resetAt: string) =>
         `今日额度已用完（${used}/${
@@ -308,6 +313,34 @@ const cn = {
       All: "所有语言",
     },
     Avatar: "头像",
+    InputActions: {
+      Title: "输入框按钮",
+      SubTitle: "关闭后不再显示对应按钮（默认全部显示）",
+      UploadImageAction: {
+        Title: "显示「上传图片」",
+        SubTitle: "关闭后只能通过「上传文件」发图片（同样会显示预览图）",
+      },
+      ThemeAction: {
+        Title: "显示「主题」",
+        SubTitle: "输入框「+」菜单里的主题切换",
+      },
+      PromptAction: {
+        Title: "显示「快捷指令」",
+        SubTitle: "输入框「+」菜单里的快捷指令入口",
+      },
+      MaskAction: {
+        Title: "显示「面具」",
+        SubTitle: "输入框「+」菜单里的面具入口",
+      },
+      ModelAction: {
+        Title: "显示「模型」",
+        SubTitle: "输入框「+」菜单里的模型切换",
+      },
+      ShortcutKeyAction: {
+        Title: "显示「键盘快捷方式」",
+        SubTitle: "桌面端的快捷键说明入口",
+      },
+    },
     Console: {
       Title: "管理控制台",
       SubTitle: "打开命令提示符管理账号（管理员）",
@@ -772,6 +805,8 @@ const cn = {
         Title: "提示词列表",
         Add: "新建",
         Search: "搜索提示词",
+        DeleteConfirm: (title: string) =>
+          `确定删除快捷指令「${title}」吗？删除后无法恢复。`,
       },
       EditModal: {
         Title: "编辑提示词",
