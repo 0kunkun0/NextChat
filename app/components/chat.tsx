@@ -177,7 +177,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from "../utils/ms_edge_tts";
 import { isEmpty } from "lodash-es";
 import { getModelProvider } from "../utils/model";
 import { shouldShowMessageActions } from "../utils/message-actions";
-import { RealtimeChat } from "@/app/components/realtime-chat";
+import { RealtimeChat } from "./realtime-chat";
 import clsx from "clsx";
 import { getAvailableClientsCount, isMcpEnabled } from "../mcp/actions";
 
@@ -601,47 +601,25 @@ export function ChatAction(props: {
   text: string;
   icon: JSX.Element;
   onClick: () => void;
+  /** 常亮样式（例如联网搜索已开启） */
+  active?: boolean;
 }) {
-  const iconRef = useRef<HTMLDivElement>(null);
-  const textRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState({
-    full: 16,
-    icon: 16,
-  });
-
-  function updateWidth() {
-    if (!iconRef.current || !textRef.current) return;
-    const getWidth = (dom: HTMLDivElement) => dom.getBoundingClientRect().width;
-    const textWidth = getWidth(textRef.current);
-    const iconWidth = getWidth(iconRef.current);
-    setWidth({
-      full: textWidth + iconWidth,
-      icon: iconWidth,
-    });
-  }
-
+  /**
+   * 输入面板里的胶囊按钮：图标 + 常显文字 + 细边框。
+   *
+   * 以前是「圆形图标、悬停才展开文字」，为了量宽度还要读 DOM、存 state；
+   * 现在统一成和「联网搜索」一样的胶囊，宽度交给 CSS，组件只负责点击。
+   */
   return (
     <div
-      className={clsx(styles["chat-input-action"], "clickable")}
-      onClick={() => {
-        props.onClick();
-        setTimeout(updateWidth, 1);
-      }}
-      onMouseEnter={updateWidth}
-      onTouchStart={updateWidth}
-      style={
-        {
-          "--icon-width": `${width.icon}px`,
-          "--full-width": `${width.full}px`,
-        } as React.CSSProperties
-      }
+      className={clsx(styles["chat-input-action"], {
+        [styles["chat-input-action-on"]]: props.active,
+        clickable: true,
+      })}
+      onClick={props.onClick}
     >
-      <div ref={iconRef} className={styles["icon"]}>
-        {props.icon}
-      </div>
-      <div className={styles["text"]} ref={textRef}>
-        {props.text}
-      </div>
+      <div className={styles["icon"]}>{props.icon}</div>
+      <div className={styles["text"]}>{props.text}</div>
     </div>
   );
 }
@@ -1011,12 +989,12 @@ export function ChatActions(props: {
   const isMobileScreen = useMobileScreen();
 
   useEffect(() => {
-    const show = isVisionModel(currentModel);
-    setShowUploadImage(show);
-    if (!show) {
-      props.setAttachImages([]);
-      props.setUploading(false);
-    }
+    /**
+     * 以前这里按 isVisionModel 决定要不要显示「上传图片」——DeepSeek 这类
+     * 非多模态模型下按钮直接消失，想发图只能先改模型。
+     * 现在图片也能走「上传文件」（同样有预览图），所以按钮常显，
+     * 只受设置里的「显示上传图片」开关控制。
+     */
 
     // if current model is not available
     // switch to first available model
@@ -1053,20 +1031,18 @@ export function ChatActions(props: {
           icon={<SettingsIcon />}
         />
 
-        {showUploadImage && config.showUploadImageAction && (
+        {config.showUploadImageAction && (
           <ChatAction
             onClick={props.uploadImage}
             text={Locale.Chat.InputActions.UploadImage}
             icon={props.uploading ? <LoadingButtonIcon /> : <ImageIcon />}
           />
         )}
-        {showUploadImage && (
-          <ChatAction
-            onClick={props.uploadFile}
-            text={Locale.Chat.Attachments.Button}
-            icon={<UploadIcon />}
-          />
-        )}
+        <ChatAction
+          onClick={props.uploadFile}
+          text={Locale.Chat.Attachments.Button}
+          icon={<UploadIcon />}
+        />
         {config.showThemeAction && (
           <ChatAction
             onClick={nextTheme}
@@ -1272,7 +1248,7 @@ export function ChatActions(props: {
           />
         )}
 
-        {!isMobileScreen && config.showShortcutKeyAction && (
+        {config.showShortcutKeyAction && (
           <ChatAction
             onClick={() => props.setShowShortcutKeyModal(true)}
             text={Locale.Chat.ShortcutKey.Title}
@@ -3647,10 +3623,11 @@ function _Chat() {
 
               {/* 联网搜索开关：默认灰，开启变蓝（DeepSeek /v1/tools/search） */}
               <div className={styles["web-search-bar"]}>
-                <button
-                  type="button"
-                  className={clsx(styles["web-search-toggle"], {
-                    [styles["web-search-toggle-on"]]: config.webSearchEnabled,
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className={clsx(styles["chat-input-action"], {
+                    [styles["chat-input-action-on"]]: config.webSearchEnabled,
                   })}
                   aria-pressed={config.webSearchEnabled === true}
                   aria-label={Locale.Chat.WebSearch.Title}
@@ -3662,9 +3639,13 @@ function _Chat() {
                     )
                   }
                 >
-                  <GlobeIcon />
-                  <span>{Locale.Chat.WebSearch.Title}</span>
-                </button>
+                  <div className={styles["icon"]}>
+                    <GlobeIcon />
+                  </div>
+                  <div className={styles["text"]}>
+                    {Locale.Chat.WebSearch.Title}
+                  </div>
+                </div>
               </div>
 
               <ChatActions

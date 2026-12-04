@@ -39,6 +39,8 @@ const DISCOVERY = [
   { name: Locale.Plugin.Name, path: Path.Plugins },
   { name: "Stable Diffusion", path: Path.Sd },
   { name: Locale.SearchChat.Page.Title, path: Path.SearchChat },
+  // 账号之间的实时聊天（分享经验 / 发公告），不经过模型
+  { name: Locale.Realtime.Title, path: Path.Realtime },
 ];
 
 const ChatList = dynamic(async () => (await import("./chat-list")).ChatList, {
@@ -253,7 +255,7 @@ export function SideBar(props: { className?: string }) {
     >
       <SideBarHeader
         title="NextChat"
-        subTitle="Build your own AI assistant."
+        subTitle="ikun."
         logo={<ChatGptIcon />}
         shouldNarrow={shouldNarrow}
       >

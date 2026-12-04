@@ -1,24 +1,28 @@
 @echo off
-rem NextChat 管理控制台启动器（Windows）
-rem 需要 Python 3.8+；如果 python 不在 PATH 里，把下面这行改成完整路径
-setlocal
-chcp 65001 >nul
+rem NextChat admin console launcher (Windows)
+rem Requires Python 3.8+. If python is not on PATH, edit PY_CMD below.
+setlocal EnableExtensions
+chcp 65001 >nul 2>&1
 
-set "PY="
-where python >nul 2>nul && set "PY=python"
-if not defined PY (
-  where py >nul 2>nul && set "PY=py -3"
-)
+where python >nul 2>&1 && goto :try_python
+where py >nul 2>&1 && goto :try_py
 
-if not defined PY (
-  echo.
-  echo 找不到 Python。请先安装 Python 3.8+ 并勾选 "Add python.exe to PATH"。
-  echo https://www.python.org/downloads/
-  echo.
-  pause
-  exit /b 1
-)
+echo.
+echo Python 3.8+ was not found on this computer.
+echo Install it from https://www.python.org/downloads/
+echo and remember to check "Add python.exe to PATH".
+echo.
+pause
+exit /b 1
 
-%PY% "%~dp0console.py" %*
+:try_python
+python "%~dp0console.py" %*
+goto :done
+
+:try_py
+py -3 "%~dp0console.py" %*
+goto :done
+
+:done
 if errorlevel 1 pause
 endlocal

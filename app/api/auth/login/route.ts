@@ -97,6 +97,7 @@ export async function POST(req: NextRequest) {
 
   const res = NextResponse.json({
     username,
+    level: user.level ?? 2,
     limit: quota.limit,
     used: quota.used,
     remaining: quota.remaining,
@@ -131,6 +132,7 @@ export async function GET(req: NextRequest) {
   const quota = computeQuota(db, { username: session.u });
   return NextResponse.json({
     username: session.u,
+    level: user.level ?? 2,
     limit: quota.limit,
     used: quota.used,
     remaining: quota.remaining,

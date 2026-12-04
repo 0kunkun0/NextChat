@@ -1,8 +1,16 @@
 import { helpLines } from "../console-help";
+import {
+  cleanupRealtime,
+  MAX_CLEANUP_MINUTES,
+  MIN_CLEANUP_MINUTES,
+  parseCleanupMinutes,
+} from "./realtime";
 import { hashPassword, isPasswordAcceptable, verifyPassword } from "./password";
 import {
   clampLimit,
+  normalizeLevel,
   recordLogin,
+  type AccountLevel,
   type LoginRecord,
   type UsersDb,
 } from "./users-db";
@@ -28,6 +36,8 @@ import { normalizeUsername, MAX_DAILY_TOKEN_LIMIT } from "./users-db";
  *   get user <user>                   查看某个用户（管理员）
  *   add user <user> <pwd> [limit]     添加用户（管理员，默认 1000）
  *   list user                         列出所有用户（管理员）
+ *   set realtime save <分钟>          清理实时聊天 X 分钟前的消息和附件（管理员）
+ *   set user level <user> <1|2|3>     改账号级别（1 最高，3 最低）
  *   set user limit <user> <limit>     改额度（管理员）
  *   set user password <user> <pwd>    改密码（管理员）
  *   set user enable|disable <user>    启用 / 禁用（管理员）
@@ -122,6 +132,18 @@ function formatLoginHistory(
   ];
 }
 
+/** 级别 → 文案（数字越小越高） */
+export function formatLevel(level: AccountLevel | undefined): string {
+  switch (normalizeLevel(level)) {
+    case 1:
+      return "1 级（最高：可自定义备份名）";
+    case 3:
+      return "3 级（最低：只能用自己的 Upstash）";
+    default:
+      return "2 级（默认：备份名为账号名）";
+  }
+}
+
 function formatLimit(limit: number): string {
   return limit === -1 ? "不限（-1）" : String(limit);
 }
@@ -203,6 +225,7 @@ export async function executeConsoleCommand(
       passHash,
       dailyTokenLimit: -1,
       role: "admin",
+      level: 1,
       createdAt: now,
       updatedAt: now,
     };
@@ -286,6 +309,16 @@ export async function executeConsoleCommand(
     return { lines };
   }
 
+  if (lower === "get" && args[0]?.toLowerCase() === "level") {
+    const notLoggedIn = requireLogin(principal);
+    if (notLoggedIn) return notLoggedIn;
+    const user = db.users[principal!.username];
+    if (!user) return error("当前账号不存在（可能已被管理员删除）");
+    return {
+      lines: [`当前账号：${user.username}`, `级别：${formatLevel(user.level)}`],
+    };
+  }
+
   if (lower === "get" && args[0]?.toLowerCase() === "limit") {
     const notLoggedIn = requireLogin(principal);
     if (notLoggedIn) return notLoggedIn;
@@ -299,6 +332,41 @@ export async function executeConsoleCommand(
         `今日已用：${quota.used}`,
       ],
     };
+  }
+
+  /**
+   * `set realtime save <分钟>`：清理实时聊天里 X 分钟之前的消息和附件。
+   * 只给管理员用（会把别人的历史消息一起删掉）。
+   */
+  if (lower === "set" && args[0]?.toLowerCase() === "realtime") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+
+    if (args[1]?.toLowerCase() !== "save") {
+      return error(
+        `用法：set realtime save <分钟>（${MIN_CLEANUP_MINUTES} ~ ${MAX_CLEANUP_MINUTES}）`,
+      );
+    }
+
+    const minutes = parseCleanupMinutes(args[2]);
+    if (minutes === null) {
+      return error(
+        `分钟数必须是 ${MIN_CLEANUP_MINUTES} ~ ${MAX_CLEANUP_MINUTES} 的整数`,
+      );
+    }
+
+    try {
+      const result = await cleanupRealtime(minutes);
+      return {
+        lines: [
+          `已清理 ${minutes} 分钟之前的消息：删除 ${result.removedMessages} 条、附件 ${result.removedFiles} 个`,
+          `当前保留 ${result.kept} 条消息`,
+        ],
+        changed: result.removedMessages > 0 || result.removedFiles > 0,
+      };
+    } catch (e) {
+      return error(`清理失败：${(e as Error)?.message ?? "unknown"}`);
+    }
   }
 
   if (lower === "set" && args[0]?.toLowerCase() === "password") {
@@ -346,6 +414,7 @@ export async function executeConsoleCommand(
       passHash,
       dailyTokenLimit: limit,
       role: "user",
+      level: 2,
       createdAt: now,
       updatedAt: now,
     };
@@ -367,7 +436,7 @@ export async function executeConsoleCommand(
 
     const lines = [
       `用户列表（${users.length} 个，今天 ${dayKey(now)}）：`,
-      "用户名            角色    额度        今日已用  状态",
+      "用户名            角色    级别  额度        今日已用  状态",
     ];
     for (const user of users) {
       const quota = computeQuota(db, { username: user.username }, now);
@@ -375,6 +444,7 @@ export async function executeConsoleCommand(
         [
           user.username.padEnd(16, " "),
           (user.role === "admin" ? "管理员" : "用户").padEnd(6, " "),
+          String(normalizeLevel(user.level)).padEnd(4, " "),
           formatLimit(user.dailyTokenLimit).padEnd(10, " "),
           String(quota.used).padEnd(8, " "),
           user.disabled ? "已禁用" : "正常",
@@ -395,6 +465,7 @@ export async function executeConsoleCommand(
       lines: [
         `用户名：${user.username}`,
         `角色：${user.role === "admin" ? "管理员" : "用户"}`,
+        `级别：${formatLevel(user.level)}`,
         `每日额度：${formatLimit(user.dailyTokenLimit)}`,
         `今日已用：${quota.used}`,
         `状态：${user.disabled ? "已禁用" : "正常"}`,
@@ -411,6 +482,21 @@ export async function executeConsoleCommand(
     const username = normalizeUsername(args[2]);
     const user = db.users[username];
     if (!user) return error(`用户 ${args[2] ?? ""} 不存在`);
+
+    if (action === "level") {
+      const raw = String(args[3] ?? "").trim();
+      const level = Number(raw);
+      if (level !== 1 && level !== 2 && level !== 3) {
+        return error("级别只能是 1 / 2 / 3（数字越小越高）");
+      }
+      user.level = level as AccountLevel;
+      user.updatedAt = now;
+      await deps.save(db);
+      return {
+        lines: [`已把 ${user.username} 的级别改为 ${formatLevel(user.level)}`],
+        changed: true,
+      };
+    }
 
     if (action === "limit") {
       const limit = parseLimit(args[3]);
@@ -449,7 +535,9 @@ export async function executeConsoleCommand(
       };
     }
 
-    return error("用法：set user limit|password|enable|disable <用户> ...");
+    return error(
+      "用法：set user level|limit|password|enable|disable <用户> ...",
+    );
   }
 
   if (lower === "del" && args[0]?.toLowerCase() === "user") {

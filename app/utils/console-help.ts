@@ -16,6 +16,10 @@ export const CONSOLE_HELP: HelpItem[] = [
   { usage: "login <user> <pwd>", description: "登录并获取会话令牌" },
   { usage: "logout", description: "退出登录" },
   { usage: "get limit", description: "查看自己的每日 token 额度" },
+  {
+    usage: "get level",
+    description: "查看自己的账号级别（1 最高 / 3 最低）",
+  },
   { usage: "get status", description: "查看自己的登录时间与 IP（最近 10 条）" },
   { usage: "set password <pwd>", description: "修改自己的密码" },
   { usage: "save", description: "确认保存（修改会实时写库）" },
@@ -31,6 +35,12 @@ export const CONSOLE_HELP: HelpItem[] = [
     admin: true,
   },
   { usage: "get user <user>", description: "查看单个用户", admin: true },
+  {
+    usage: "set user level <user> <1|2|3>",
+    description:
+      "设置账号级别（1 可自定义备份名，2 默认备份名=账号名，3 只能用自己的 Upstash）",
+    admin: true,
+  },
   {
     usage: "set user limit <user> <limit>",
     description: "修改用户额度（-1 ~ 1e8）",

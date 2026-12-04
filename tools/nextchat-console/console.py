@@ -47,6 +47,7 @@ HELP = """可用命令（* 需要管理员）：
   login <user> <pwd>                登录
   logout                            退出登录
   get limit                         查看自己的每日额度
+  get level                         查看自己的账号级别（1 最高 / 3 最低）
   get status                        查看自己的登录时间与 IP（最近 10 条）
   set password <pwd>                修改自己的密码
   save                              确认保存（修改会实时写库）
@@ -54,6 +55,8 @@ HELP = """可用命令（* 需要管理员）：
   * list user                       列出用户
   * list user status                列出所有用户的登录时间与 IP
   * get user <user>                 查看单个用户
+  * set realtime save <分钟>       清理实时聊天 X 分钟前的消息/附件（1~999999）
+  * set user level <user> <1|2|3>   设置账号级别
   * set user limit <user> <limit>   修改额度
   * set user password <user> <pwd>  修改密码
   * set user enable|disable <user>  启用 / 禁用

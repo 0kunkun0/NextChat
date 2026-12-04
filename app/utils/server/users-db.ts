@@ -26,8 +26,28 @@ export type UserRecord = {
   note?: string;
   /** 角色：管理控制台里 admin 才能管理其它账号 */
   role?: "admin" | "user";
+  /**
+   * 账号级别（数字越小越高，默认 2）：
+   *   1 = 可以自由填写云端备份名
+   *   2 = 备份名锁定为账号本身的名字
+   *   3 = 不允许使用服务端配置的 Upstash，必须自带地址（且不能和服务端相同）
+   */
+  level?: AccountLevel;
   /** 最近登录记录（时间 + IP，只保留最近 10 条） */
   logins?: LoginRecord[];
+  /**
+   * 账号自己的云端同步配置（只有 1 级账号会存）。
+   * 登录后前端会自动拉下来填到同步设置里，换设备就不用重填。
+   */
+  syncConfig?: SyncConfigRecord;
+};
+
+/** 账号保存的 Upstash 同步配置 */
+export type SyncConfigRecord = {
+  endpoint: string;
+  token: string;
+  backupName: string;
+  updatedAt: number;
 };
 
 /** 一条登录记录 */
@@ -56,6 +76,17 @@ export type UsersDb = {
 };
 
 export const USERS_DB_KEY = "nextchat-users";
+
+/** 账号级别：1 最高，3 最低 */
+export type AccountLevel = 1 | 2 | 3;
+export const DEFAULT_ACCOUNT_LEVEL: AccountLevel = 2;
+
+/** 把任意输入收敛成 1/2/3（非法值按默认 2） */
+export function normalizeLevel(input: unknown): AccountLevel {
+  const value = Number(input);
+  if (value === 1 || value === 3) return value;
+  return DEFAULT_ACCOUNT_LEVEL;
+}
 /** 用户每日限额的合法上限（需求：-1 ~ 1e8） */
 export const MAX_DAILY_TOKEN_LIMIT = 100_000_000;
 
@@ -144,6 +175,15 @@ export function normalizeDb(input: unknown): UsersDb {
         disabled: value.disabled === true,
         note: typeof value.note === "string" ? value.note : undefined,
         role: value.role === "admin" ? "admin" : "user",
+        // admin 默认最高级（1 级），普通账号默认 2 级
+        level:
+          value.level === undefined
+            ? value.role === "admin"
+              ? 1
+              : DEFAULT_ACCOUNT_LEVEL
+            : normalizeLevel(value.level),
+        logins: normalizeLogins(value.logins),
+        syncConfig: normalizeSyncConfig(value.syncConfig),
       };
     }
   }
@@ -176,6 +216,30 @@ export function normalizeLogins(input: unknown): LoginRecord[] {
     .filter((item) => item.at > 0)
     .sort((a, b) => b.at - a.at)
     .slice(0, MAX_LOGIN_RECORDS);
+}
+
+/** 同步配置：只保留认识的字段，空值视为没配 */
+export function normalizeSyncConfig(
+  input: unknown,
+): SyncConfigRecord | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const raw = input as any;
+  const endpoint = String(raw.endpoint ?? "")
+    .trim()
+    .slice(0, 500);
+  const token = String(raw.token ?? "")
+    .trim()
+    .slice(0, 500);
+  const backupName = String(raw.backupName ?? "")
+    .trim()
+    .slice(0, 200);
+  if (!endpoint && !token && !backupName) return undefined;
+  return {
+    endpoint,
+    token,
+    backupName,
+    updatedAt: Number(raw.updatedAt) || Date.now(),
+  };
 }
 
 /** 记录一次登录（就地修改，调用方负责写库） */

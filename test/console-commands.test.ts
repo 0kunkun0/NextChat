@@ -48,6 +48,7 @@ async function seededDb(): Promise<UsersDb> {
     passHash,
     dailyTokenLimit: -1,
     role: "admin",
+    level: 1,
     createdAt: 1,
     updatedAt: 1,
   };
@@ -387,5 +388,142 @@ describe("控制台：登录记录（get status / list user status）", () => {
     expect(text).toContain("admin");
     expect(text).toContain("alice");
     expect(text).toContain("8.8.8.8");
+  });
+});
+
+describe("控制台：账号级别", () => {
+  test("init 创建的 admin 是 1 级（最高）", async () => {
+    const { deps } = makeDeps();
+    const db = emptyDb();
+    await run("init", db, null, deps);
+    expect(db.users.admin.level).toBe(1);
+  });
+
+  test("add user 默认 2 级", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass", db, ADMIN, deps);
+    expect(db.users.alice.level).toBe(2);
+  });
+
+  test("set user level 改级别，非法值被拒绝", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass", db, ADMIN, deps);
+
+    const ok = await run("set user level alice 3", db, ADMIN, deps);
+    expect(ok.changed).toBe(true);
+    expect(db.users.alice.level).toBe(3);
+
+    const back = await run("set user level alice 1", db, ADMIN, deps);
+    expect(back.lines.join("")).toContain("1 级");
+    expect(db.users.alice.level).toBe(1);
+
+    const bad = await run("set user level alice 5", db, ADMIN, deps);
+    expect(bad.lines.join("")).toContain("只能是 1 / 2 / 3");
+    expect(db.users.alice.level).toBe(1);
+  });
+
+  test("普通用户改不了级别", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass", db, ADMIN, deps);
+    const result = await run(
+      "set user level alice 3",
+      db,
+      {
+        username: "alice",
+        role: "user",
+      },
+      deps,
+    );
+    expect(result.lines.join("")).toContain("管理员权限");
+    expect(db.users.alice.level).toBe(2);
+  });
+
+  test("get level 显示自己的级别，list user 显示级别列", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+
+    const mine = await run("get level", db, ADMIN, deps);
+    expect(mine.lines.join("")).toContain("1 级");
+
+    const list = await run("list user", db, ADMIN, deps);
+    expect(list.lines.join("\n")).toContain("级别");
+  });
+});
+
+describe("控制台：set user level 与 set realtime save", () => {
+  test("set user level 的各种写法都有明确结果（不会是未知命令）", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass", db, ADMIN, deps);
+
+    // 正常
+    const ok = await run("set user level alice 3", db, ADMIN, deps);
+    expect(db.users.alice.level).toBe(3);
+    expect(ok.lines.join("")).not.toContain("未知命令");
+
+    // 多个空格也认得
+    const spaced = await run(
+      "  set   user   level   alice   1  ",
+      db,
+      ADMIN,
+      deps,
+    );
+    expect(spaced.lines.join("")).not.toContain("未知命令");
+    expect(db.users.alice.level).toBe(1);
+
+    // 缺参数：给用法/校验提示，而不是未知命令
+    const missing = await run("set user level alice", db, ADMIN, deps);
+    expect(missing.lines.join("")).toContain("1 / 2 / 3");
+
+    // 用户不存在
+    const nobody = await run("set user level nobody 1", db, ADMIN, deps);
+    expect(nobody.lines.join("")).toContain("不存在");
+  });
+
+  test("set realtime save 校验参数与权限", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+
+    // 参数非法（不触网）
+    const bad = await run("set realtime save abc", db, ADMIN, deps);
+    expect(bad.lines.join("")).toContain("1 ~ 999999");
+
+    const zero = await run("set realtime save 0", db, ADMIN, deps);
+    expect(zero.lines.join("")).toContain("1 ~ 999999");
+
+    const tooBig = await run("set realtime save 1000000", db, ADMIN, deps);
+    expect(tooBig.lines.join("")).toContain("1 ~ 999999");
+
+    // 写法不对
+    const wrong = await run("set realtime xxx 10", db, ADMIN, deps);
+    expect(wrong.lines.join("")).toContain("用法：set realtime save");
+
+    // 非管理员被拒
+    const denied = await run(
+      "set realtime save 10",
+      db,
+      {
+        username: "alice",
+        role: "user",
+      },
+      deps,
+    );
+    expect(denied.lines.join("")).toContain("管理员权限");
+  });
+
+  test("set realtime save 正常执行会走清理逻辑（未配置存储时报错而不是崩）", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    const saved = process.env.UPSTASH_URL;
+    delete process.env.UPSTASH_URL;
+    try {
+      const result = await run("set realtime save 60", db, ADMIN, deps);
+      expect(result.lines.join("")).toMatch(/清理失败|已清理/);
+    } finally {
+      if (saved !== undefined) process.env.UPSTASH_URL = saved;
+    }
   });
 });

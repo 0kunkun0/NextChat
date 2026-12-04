@@ -51,6 +51,7 @@ admin> add user alice alice-pass 5000
 | `set password <pwd>` | 改自己的密码 |
 | `add user <user> <pwd> [limit]` | 添加用户（默认 1000，`-1` 无限） |
 | `get status` | 查看自己的登录时间与 IP（最近 10 条） |
+| `set realtime save <分钟>` | 清理实时聊天里 X 分钟之前的消息和附件（1~999999） |
 | `list user` | 列出用户、角色、额度、今日用量 |
 | `list user status` | 列出所有用户的登录时间与 IP（管理员） |
 | `get user <user>` | 查看单个用户 |

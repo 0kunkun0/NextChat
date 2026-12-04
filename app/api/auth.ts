@@ -25,6 +25,16 @@ function parseApiKey(bearToken: string) {
 }
 
 export function auth(req: NextRequest, modelProvider: ModelProvider) {
+  /**
+   * 已登录账号可以**不填访问密码**。
+   *
+   * 会话校验（HMAC 验签）是异步的，而这个函数是同步的、被十几个 provider
+   * handler 直接调用 —— 所以由上层路由 `[provider]/[...path]/route.ts`
+   * 先校验一次，再用内部请求头 `x-account-session` 告诉我们。
+   * 客户端自己传的同名头会被路由覆盖，伪造不了。
+   */
+  const hasAccountSession = req.headers.get("x-account-session") === "1";
+
   const authToken = req.headers.get("Authorization") ?? "";
 
   // check if it is openai api key or user token
@@ -39,7 +49,12 @@ export function auth(req: NextRequest, modelProvider: ModelProvider) {
   console.log("[User IP] ", getIP(req));
   console.log("[Time] ", new Date().toLocaleString());
 
-  if (serverConfig.needCode && !serverConfig.codes.has(hashedCode) && !apiKey) {
+  if (
+    serverConfig.needCode &&
+    !hasAccountSession &&
+    !serverConfig.codes.has(hashedCode) &&
+    !apiKey
+  ) {
     return {
       error: true,
       msg: !accessCode ? "empty access code" : "wrong access code",

@@ -12,6 +12,7 @@ import { downloadAs, readFromFile } from "../utils";
 import { showToast } from "../components/ui-lib";
 import Locale from "../locales";
 import { createSyncClient, ProviderType } from "../utils/cloud";
+import { useAuthStore } from "./auth";
 
 export interface WebDavConfig {
   server: string;
@@ -165,7 +166,83 @@ export const useSyncStore = createPersistStore(
       return client;
     },
 
+    /**
+     * 每次同步之前问服务端：当前账号级别允许这样做吗？
+     *
+     * 级别规则在服务端判定（`/api/sync/verify`）：
+     *   1 级 = 备份名随便填
+     *   2 级 = 备份名锁定为账号名（这里会把输入框的值改回去）
+     *   3 级 = 必须用自己的 Upstash，且不能和服务端地址相同
+     *
+     * 网络异常时放行（服务端那边仍然会拦），避免离线时完全不能用。
+     */
+    /** 把当前同步配置上传到账号（只有 1 级账号会被服务端接受） */
+    async saveServerSyncConfig(): Promise<void> {
+      const { endpoint, apiKey, username } = get().upstash;
+      if (!endpoint && !apiKey && !username) return;
+
+      try {
+        await fetch("/api/sync/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            endpoint,
+            token: apiKey,
+            backupName: username,
+          }),
+        });
+      } catch (e) {
+        console.warn("[Sync] failed to save server config", e);
+      }
+    },
+
+    async verifyAccess(): Promise<boolean> {
+      const provider = get().provider;
+      if (provider !== ProviderType.UpStash) return true;
+
+      try {
+        const res = await fetch("/api/sync/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            endpoint: get().upstash.endpoint,
+            backupName: get().upstash.username,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+
+        if (!res.ok || data?.ok === false) {
+          showToast(data?.message ?? Locale.Settings.Sync.Level.NotAllowed);
+          return false;
+        }
+
+        /**
+         * 1 级账号：把当前 Upstash 配置（地址 / 令牌 / 备份名）顺手存到服务端，
+         * 下次换设备登录时自动带出来。
+         */
+        if (useAuthStore.getState().level === 1) {
+          void this.saveServerSyncConfig();
+        }
+
+        // 级别 2：服务端会把备份名改回账号名
+        const forced = data?.backupName;
+        if (
+          typeof forced === "string" &&
+          forced &&
+          forced !== get().upstash.username
+        ) {
+          set({ upstash: { ...get().upstash, username: forced } });
+        }
+        return true;
+      } catch (e) {
+        console.warn("[Sync] verify failed, continue", e);
+        return true;
+      }
+    },
+
     async sync() {
+      if (!(await this.verifyAccess())) return;
+
       const localState = getLocalAppState();
       const provider = get().provider;
       const config = get()[provider];

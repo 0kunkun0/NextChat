@@ -87,6 +87,23 @@ async function handle(
     return quotaExceededResponse(gate);
   }
 
+  /**
+   * 已登录账号免访问密码：在这里（异步路由里）校验一次会话，
+   * 用内部请求头告诉同步的 auth() 放行。客户端自己传的同名头会被覆盖。
+   */
+  try {
+    const { readSessionCookie, verifySession } = await import(
+      "@/app/utils/server/session"
+    );
+    const session = await verifySession(
+      readSessionCookie(req.headers.get("cookie")),
+    );
+    req.headers.set("x-account-session", session?.u ? "1" : "0");
+  } catch (e) {
+    console.warn("[Auth] session precheck failed", e);
+    req.headers.set("x-account-session", "0");
+  }
+
   const response = await dispatch(req, ctx);
   if (!gate) return response;
 

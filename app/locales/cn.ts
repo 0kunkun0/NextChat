@@ -31,6 +31,24 @@ const cn = {
   ChatItem: {
     ChatItemCount: (count: number) => `${count} 条对话`,
   },
+  Realtime: {
+    Title: "实时聊天",
+    SubTitle: "账号之间分享经验 / 发公告（不经过模型）",
+    LoginRequired: "请先在设置里登录账号，才能使用实时聊天",
+    NotLoggedIn: "未登录",
+    Empty: "还没有消息，来说第一句吧",
+    Placeholder: "说点什么…（Enter 发送，Shift+Enter 换行）",
+    Send: "发送",
+    SendImage: "发图片",
+    SendFile: "发文件",
+    Copy: "复制",
+    Copied: "已复制",
+    Raw: "查看原始内容",
+    RawTitle: "原始内容",
+    ImageTooLarge: "图片太大（上限 800KB）",
+    FileTooLarge: (name: string) => `文件太大（上限 1.5MB）：${name}`,
+  },
+
   Chat: {
     SubTitle: (count: number) => `共 ${count} 条对话`,
     InputRestored: "检测到输入内容被系统误删，已自动恢复",
@@ -555,6 +573,18 @@ const cn = {
     },
     Sync: {
       CloudState: "云端数据",
+      Level: {
+        Title: (level: number): string =>
+          level === 1
+            ? "1 级：可自定义备份名"
+            : level === 3
+            ? "3 级：只能使用自己的 Upstash"
+            : "2 级：备份名固定为账号名",
+        Locked: (name: string) =>
+          `2 级账号的备份名固定为「${name}」，不能修改。`,
+        OwnDb: "3 级账号不能使用服务端配置的 Upstash，请填写自己的地址和令牌。",
+        NotAllowed: "当前账号级别不允许这样同步",
+      },
       NotSyncYet: "还没有进行过同步",
       Success: "同步成功",
       Fail: "同步失败",

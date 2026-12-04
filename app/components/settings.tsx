@@ -392,7 +392,29 @@ function CheckButton() {
 function SyncConfigModal(props: { onClose?: () => void }) {
   const syncStore = useSyncStore();
   const accessStore = useAccessStore();
+  const auth = useAuthStore();
   const [loadingDefaults, setLoadingDefaults] = useState(false);
+
+  /**
+   * 账号级别对同步的限制（数字越小越高）：
+   *   1 级 = 备份名自定义
+   *   2 级 = 备份名锁定为账号名（输入框置灰）
+   *   3 级 = 不能用服务端 Upstash（地址 / 令牌必须自己填）
+   * 服务端在每次同步前还会再校验一次（/api/sync/verify）。
+   */
+  const level = auth.level;
+  const mustUseOwnDb = level === 3;
+
+  // 级别 2：把已有配置里的备份名改回账号名
+  useEffect(() => {
+    if (level !== 2 || !auth.username) return;
+    if (syncStore.upstash.username !== auth.username) {
+      syncStore.update(
+        (config) => (config.upstash.username = auth.username as string),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level, auth.username]);
 
   /**
    * 从服务端 .env 取 Upstash 默认配置。
@@ -567,17 +589,41 @@ function SyncConfigModal(props: { onClose?: () => void }) {
                     : Locale.Settings.Sync.Config.UpStash.Default.Button
                 }
                 bordered
-                disabled={loadingDefaults}
+                disabled={loadingDefaults || mustUseOwnDb}
                 onClick={fetchUpstashDefaults}
               />
             </ListItem>
 
-            {/* 备份名称放在最前面：先想好「存到哪个备份」，再填地址和令牌 */}
-            <ListItem title={Locale.Settings.Sync.Config.UpStash.UserName}>
+            {/* 账号级别：决定备份名能不能改、能不能用服务端数据库 */}
+            {level !== null && (
+              <ListItem
+                title={Locale.Settings.Sync.Level.Title(level)}
+                subTitle={
+                  mustUseOwnDb
+                    ? Locale.Settings.Sync.Level.OwnDb
+                    : level === 2
+                    ? Locale.Settings.Sync.Level.Locked(auth.username ?? "")
+                    : undefined
+                }
+              >
+                <span />
+              </ListItem>
+            )}
+
+            {/* 备份名称：级别 2 锁定为账号名（置灰） */}
+            <ListItem
+              title={Locale.Settings.Sync.Config.UpStash.UserName}
+              subTitle={
+                level === 2
+                  ? Locale.Settings.Sync.Level.Locked(auth.username ?? "")
+                  : undefined
+              }
+            >
               <input
                 type="text"
                 value={syncStore.upstash.username}
                 placeholder={STORAGE_KEY}
+                disabled={level === 2}
                 onChange={(e) => {
                   syncStore.update(
                     (config) =>
@@ -2753,115 +2799,6 @@ export function Settings() {
             />
           </ListItem>
 
-          {/* 输入框「+」菜单里各按钮的显示开关（默认都显示） */}
-          <ListItem
-            title={Locale.Settings.InputActions.Title}
-            subTitle={Locale.Settings.InputActions.SubTitle}
-          >
-            <span />
-          </ListItem>
-
-          <ListItem
-            title={Locale.Settings.InputActions.UploadImageAction.Title}
-            subTitle={Locale.Settings.InputActions.UploadImageAction.SubTitle}
-          >
-            <input
-              type="checkbox"
-              aria-label={Locale.Settings.InputActions.UploadImageAction.Title}
-              checked={config.showUploadImageAction}
-              onChange={(e) =>
-                updateConfig(
-                  (config) =>
-                    (config.showUploadImageAction = e.currentTarget.checked),
-                )
-              }
-            ></input>
-          </ListItem>
-
-          <ListItem
-            title={Locale.Settings.InputActions.ThemeAction.Title}
-            subTitle={Locale.Settings.InputActions.ThemeAction.SubTitle}
-          >
-            <input
-              type="checkbox"
-              aria-label={Locale.Settings.InputActions.ThemeAction.Title}
-              checked={config.showThemeAction}
-              onChange={(e) =>
-                updateConfig(
-                  (config) =>
-                    (config.showThemeAction = e.currentTarget.checked),
-                )
-              }
-            ></input>
-          </ListItem>
-
-          <ListItem
-            title={Locale.Settings.InputActions.PromptAction.Title}
-            subTitle={Locale.Settings.InputActions.PromptAction.SubTitle}
-          >
-            <input
-              type="checkbox"
-              aria-label={Locale.Settings.InputActions.PromptAction.Title}
-              checked={config.showPromptAction}
-              onChange={(e) =>
-                updateConfig(
-                  (config) =>
-                    (config.showPromptAction = e.currentTarget.checked),
-                )
-              }
-            ></input>
-          </ListItem>
-
-          <ListItem
-            title={Locale.Settings.InputActions.MaskAction.Title}
-            subTitle={Locale.Settings.InputActions.MaskAction.SubTitle}
-          >
-            <input
-              type="checkbox"
-              aria-label={Locale.Settings.InputActions.MaskAction.Title}
-              checked={config.showMaskAction}
-              onChange={(e) =>
-                updateConfig(
-                  (config) => (config.showMaskAction = e.currentTarget.checked),
-                )
-              }
-            ></input>
-          </ListItem>
-
-          <ListItem
-            title={Locale.Settings.InputActions.ModelAction.Title}
-            subTitle={Locale.Settings.InputActions.ModelAction.SubTitle}
-          >
-            <input
-              type="checkbox"
-              aria-label={Locale.Settings.InputActions.ModelAction.Title}
-              checked={config.showModelAction}
-              onChange={(e) =>
-                updateConfig(
-                  (config) =>
-                    (config.showModelAction = e.currentTarget.checked),
-                )
-              }
-            ></input>
-          </ListItem>
-
-          <ListItem
-            title={Locale.Settings.InputActions.ShortcutKeyAction.Title}
-            subTitle={Locale.Settings.InputActions.ShortcutKeyAction.SubTitle}
-          >
-            <input
-              type="checkbox"
-              aria-label={Locale.Settings.InputActions.ShortcutKeyAction.Title}
-              checked={config.showShortcutKeyAction}
-              onChange={(e) =>
-                updateConfig(
-                  (config) =>
-                    (config.showShortcutKeyAction = e.currentTarget.checked),
-                )
-              }
-            ></input>
-          </ListItem>
-
           {/* 管理控制台：命令在服务端执行，命令行工具用的是同一个接口 */}
           <ListItem
             title={Locale.Settings.Console.Title}
@@ -3066,7 +3003,7 @@ export function Settings() {
           >
             <InputRange
               aria={Locale.Settings.FontSize.Title}
-              title={`${config.fontSize ?? 14}px`}
+              title={`${config.fontSize ?? 17}px`}
               value={config.fontSize}
               min="12"
               max="40"
@@ -3109,6 +3046,115 @@ export function Settings() {
                 updateConfig(
                   (config) =>
                     (config.enableAutoGenerateTitle = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          {/* 输入框「+」菜单里各按钮的显示开关（默认都显示） */}
+          <ListItem
+            title={Locale.Settings.InputActions.Title}
+            subTitle={Locale.Settings.InputActions.SubTitle}
+          >
+            <span />
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.UploadImageAction.Title}
+            subTitle={Locale.Settings.InputActions.UploadImageAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.UploadImageAction.Title}
+              checked={config.showUploadImageAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showUploadImageAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.ThemeAction.Title}
+            subTitle={Locale.Settings.InputActions.ThemeAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.ThemeAction.Title}
+              checked={config.showThemeAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showThemeAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.PromptAction.Title}
+            subTitle={Locale.Settings.InputActions.PromptAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.PromptAction.Title}
+              checked={config.showPromptAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showPromptAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.MaskAction.Title}
+            subTitle={Locale.Settings.InputActions.MaskAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.MaskAction.Title}
+              checked={config.showMaskAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) => (config.showMaskAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.ModelAction.Title}
+            subTitle={Locale.Settings.InputActions.ModelAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.ModelAction.Title}
+              checked={config.showModelAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showModelAction = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.InputActions.ShortcutKeyAction.Title}
+            subTitle={Locale.Settings.InputActions.ShortcutKeyAction.SubTitle}
+          >
+            <input
+              type="checkbox"
+              aria-label={Locale.Settings.InputActions.ShortcutKeyAction.Title}
+              checked={config.showShortcutKeyAction}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showShortcutKeyAction = e.currentTarget.checked),
                 )
               }
             ></input>

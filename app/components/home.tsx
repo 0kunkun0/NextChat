@@ -76,6 +76,13 @@ const Sd = dynamic(async () => (await import("./sd")).Sd, {
   loading: () => <Loading noLogo />,
 });
 
+const RealtimeChatPage = dynamic(
+  async () => (await import("./realtime-chat")).RealtimeChat,
+  {
+    loading: () => <Loading noLogo />,
+  },
+);
+
 const McpMarketPage = dynamic(
   async () => (await import("./mcp-market")).McpMarketPage,
   {
@@ -204,6 +211,7 @@ function Screen() {
             <Route path={Path.Chat} element={<Chat />} />
             <Route path={Path.Settings} element={<Settings />} />
             <Route path={Path.McpMarket} element={<McpMarketPage />} />
+            <Route path={Path.Realtime} element={<RealtimeChatPage />} />
           </Routes>
         </WindowContent>
       </>

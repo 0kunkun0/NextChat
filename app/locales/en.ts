@@ -33,6 +33,24 @@ const en: LocaleType = {
   ChatItem: {
     ChatItemCount: (count: number) => `${count} messages`,
   },
+  Realtime: {
+    Title: "Live chat",
+    SubTitle: "Share tips and announcements between accounts (no LLM)",
+    LoginRequired: "Sign in from Settings to use live chat",
+    NotLoggedIn: "Not signed in",
+    Empty: "No messages yet — say hello",
+    Placeholder: "Say something… (Enter to send, Shift+Enter for newline)",
+    Send: "Send",
+    SendImage: "Image",
+    SendFile: "File",
+    Copy: "Copy",
+    Copied: "Copied",
+    Raw: "View raw",
+    RawTitle: "Raw content",
+    ImageTooLarge: "Image is too large (max 800KB)",
+    FileTooLarge: (name: string) => `File is too large (max 1.5MB): ${name}`,
+  },
+
   Chat: {
     SubTitle: (count: number) => `${count} messages`,
     InputRestored:
@@ -569,6 +587,19 @@ const en: LocaleType = {
     },
     Sync: {
       CloudState: "Last Update",
+      Level: {
+        Title: (level: number) =>
+          level === 1
+            ? "Level 1: custom backup name"
+            : level === 3
+            ? "Level 3: own Upstash only"
+            : "Level 2: backup name = account name",
+        Locked: (name: string) =>
+          `Level 2 accounts must use "${name}" as the backup name.`,
+        OwnDb:
+          "Level 3 accounts cannot use the server Upstash; fill in your own endpoint and token.",
+        NotAllowed: "Your account level does not allow this sync",
+      },
       NotSyncYet: "Not sync yet",
       Success: "Sync Success",
       Fail: "Sync Fail",

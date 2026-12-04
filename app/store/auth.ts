@@ -11,6 +11,11 @@ import { create } from "zustand";
 export type QuotaInfo = {
   username: string | null;
   anonymous: boolean;
+  /**
+   * 账号级别（1 最高，2 默认，3 最低）。未登录为 null。
+   * 级别规则见 app/utils/server/sync-access.ts。
+   */
+  level: number | null;
   /** -1 = 不限额 */
   limit: number;
   used: number;
@@ -40,6 +45,7 @@ type AuthState = QuotaInfo & {
 const EMPTY: QuotaInfo = {
   username: null,
   anonymous: true,
+  level: null,
   limit: -1,
   used: 0,
   remaining: -1,
@@ -53,6 +59,7 @@ function pickQuota(data: any): Partial<QuotaInfo> {
   return {
     username: typeof data.username === "string" ? data.username : null,
     anonymous: data.anonymous === true || !data.username,
+    level: Number.isFinite(data.level) ? Number(data.level) : null,
     limit: Number.isFinite(data.limit) ? Number(data.limit) : -1,
     used: Number.isFinite(data.used) ? Number(data.used) : 0,
     remaining: Number.isFinite(data.remaining) ? Number(data.remaining) : -1,
@@ -60,6 +67,34 @@ function pickQuota(data: any): Partial<QuotaInfo> {
     day: typeof data.day === "string" ? data.day : "",
     resetAt: Number.isFinite(data.resetAt) ? Number(data.resetAt) : 0,
   };
+}
+
+/**
+ * 登录后自动把账号保存的同步配置填进同步设置（只对 1 级账号）。
+ *
+ * 数据存在服务端用户库的 `syncConfig` 里：换设备 / 清缓存后重新登录，
+ * 不用再手抄 Upstash 地址、令牌和备份名。
+ */
+async function applyServerSyncConfig(): Promise<void> {
+  try {
+    const res = await fetch("/api/sync/config", { cache: "no-store" });
+    if (!res.ok) return;
+
+    const data = await res.json().catch(() => null);
+    if (!data || data.level !== 1) return;
+    if (!data.endpoint && !data.token && !data.backupName) return;
+
+    // 动态 import：避免 auth ←→ sync 两个 store 在模块初始化时互相依赖
+    const { useSyncStore } = await import("./sync");
+    useSyncStore.getState().update((config) => {
+      if (data.endpoint) config.upstash.endpoint = data.endpoint;
+      if (data.token) config.upstash.apiKey = data.token;
+      if (data.backupName) config.upstash.username = data.backupName;
+    });
+    console.log("[Auth] applied saved sync config from server");
+  } catch (e) {
+    console.warn("[Auth] failed to load sync config", e);
+  }
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -78,6 +113,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         storageUnavailable: data?.storageUnavailable === true,
         initialized: true,
       });
+
+      // 已在登录态（刷新页面 / 换设备）也要恢复同步配置
+      if (data?.username && data?.level === 1) {
+        void applyServerSyncConfig();
+      }
     } catch (e) {
       console.warn("[Auth] failed to refresh", e);
     } finally {
@@ -101,6 +141,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const data = await res.json().catch(() => null);
       set({ ...pickQuota(data), initialized: true });
+
+      // 登录后自动带出该账号保存的 Upstash 配置
+      if (data?.level === 1) {
+        await applyServerSyncConfig();
+      }
       return { ok: true };
     } catch (e: any) {
       return { ok: false, error: e?.message ?? "network" };

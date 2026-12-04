@@ -12,6 +12,7 @@ import {
 import {
   emptyDb,
   normalizeDb,
+  normalizeSyncConfig,
   normalizeUsername,
   readUsersDb,
   USERS_DB_KEY,
@@ -278,5 +279,79 @@ describe("用量解析", () => {
     expect(extractTokensFromJson({ usage: {} })).toBe(0);
     expect(extractTokensFromJson(null)).toBe(0);
     expect(extractTokensFromJson({})).toBe(0);
+  });
+});
+
+describe("用户库往返：登录记录与同步配置不能被 normalizeDb 丢掉", () => {
+  test("logins / syncConfig 写库再读出来还在", () => {
+    const normalized = normalizeDb({
+      users: {
+        admin: {
+          username: "admin",
+          salt: "s",
+          passHash: "h",
+          role: "admin",
+          dailyTokenLimit: -1,
+          logins: [
+            { at: 1000, ip: "1.1.1.1", via: "web" },
+            { at: 2000, ip: "2.2.2.2", via: "console" },
+            { at: 3000, ip: "3.3.3.3", via: "web" },
+          ],
+          syncConfig: {
+            endpoint: "https://my.upstash.io",
+            token: "tok",
+            backupName: "admin",
+            updatedAt: 123,
+          },
+        },
+      },
+    });
+
+    const user = normalized.users.admin;
+    expect(user.logins).toHaveLength(3);
+    // 新的在前
+    expect(user.logins![0].ip).toBe("3.3.3.3");
+    expect(user.logins![0].via).toBe("web");
+    expect(user.syncConfig).toEqual({
+      endpoint: "https://my.upstash.io",
+      token: "tok",
+      backupName: "admin",
+      updatedAt: 123,
+    });
+  });
+
+  test("logins 超过 10 条只留最新 10 条", () => {
+    const logins = Array.from({ length: 15 }, (_, i) => ({
+      at: (i + 1) * 1000,
+      ip: `10.0.0.${i}`,
+      via: "web",
+    }));
+    const normalized = normalizeDb({
+      users: {
+        u1: { username: "u1", salt: "s", passHash: "h", logins },
+      },
+    });
+    expect(normalized.users.u1.logins).toHaveLength(10);
+    expect(normalized.users.u1.logins![0].at).toBe(15000);
+  });
+
+  test("normalizeSyncConfig 过滤脏值", () => {
+    expect(normalizeSyncConfig(null)).toBeUndefined();
+    expect(normalizeSyncConfig({})).toBeUndefined();
+    expect(
+      normalizeSyncConfig({ endpoint: "  ", token: "", backupName: "  " }),
+    ).toBeUndefined();
+
+    const ok = normalizeSyncConfig({
+      endpoint: "  https://a.upstash.io  ",
+      token: " t ",
+      backupName: " name ",
+    });
+    expect(ok).toEqual({
+      endpoint: "https://a.upstash.io",
+      token: "t",
+      backupName: "name",
+      updatedAt: expect.any(Number),
+    });
   });
 });

@@ -56,6 +56,37 @@ async function handle(req: NextRequest) {
     );
   }
 
+  /**
+   * 3 级账号不允许使用服务端配置的 Upstash：
+   * 这个接口返回的是服务器自己的地址 + 令牌，直接拒掉。
+   */
+  try {
+    const { readSessionCookie, verifySession } = await import(
+      "@/app/utils/server/session"
+    );
+    const { normalizeLevel, readUsersDb } = await import(
+      "@/app/utils/server/users-db"
+    );
+    const session = await verifySession(
+      readSessionCookie(req.headers.get("cookie")),
+    );
+    if (session?.u) {
+      const db = await readUsersDb();
+      const user = db.users[session.u];
+      if (user && normalizeLevel(user.level) === 3) {
+        return NextResponse.json(
+          {
+            error: true,
+            msg: "3 级账号不能使用服务端的 Upstash 配置，请填写自己的地址和令牌",
+          },
+          { status: 403 },
+        );
+      }
+    }
+  } catch (e) {
+    console.warn("[Sync] level check failed", e);
+  }
+
   const endpoint = serverConfig.upstashUrl?.trim();
   const token = serverConfig.upstashToken?.trim();
 
