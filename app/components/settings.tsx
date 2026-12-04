@@ -108,6 +108,8 @@ import {
 import { useKnowledgeStore } from "../store/knowledge";
 import { LocalBackupSection } from "./local-backup";
 import { refreshServiceWorkerCache } from "../utils/sw-version";
+import { AccountModal } from "./account";
+import { useAuthStore } from "../store/auth";
 import {
   archiveFileName,
   buildCloudArchive,
@@ -1824,6 +1826,18 @@ export function Settings() {
   const clientConfig = useMemo(() => getClientConfig(), []);
   const showAccessCode = enabledAccessControl && !clientConfig?.isApp;
 
+  const auth = useAuthStore();
+  const [showAccountModal, setShowAccountModal] = useState(false);
+
+  // 打开设置页时刷新一次配额（不阻塞渲染）
+  useEffect(() => {
+    void useAuthStore.getState().refresh();
+  }, []);
+
+  const accountSubtitle = auth.username
+    ? Locale.Settings.Account.SubTitle(auth.username, auth.used, auth.limit)
+    : Locale.Settings.Account.SubTitle("", auth.used, auth.limit);
+
   const accessCodeComponent = showAccessCode && (
     <ListItem
       title={Locale.Settings.Access.AccessCode.Title}
@@ -2714,6 +2728,23 @@ export function Settings() {
               </div>
             </Popover>
           </ListItem>
+
+          {/* 账号设置：头像下面、访问密码上面 */}
+          <ListItem
+            title={Locale.Settings.Account.Title}
+            subTitle={accountSubtitle}
+          >
+            <IconButton
+              text={
+                auth.username
+                  ? Locale.Settings.Account.Logout
+                  : Locale.Settings.Account.Login
+              }
+              onClick={() => setShowAccountModal(true)}
+            />
+          </ListItem>
+
+          {accessCodeComponent}
         </List>
 
         <SyncItems />
@@ -3128,7 +3159,6 @@ export function Settings() {
 
         <List id={SlotID.CustomModel}>
           {/*saasStartComponent*/}
-          {accessCodeComponent}
 
           {!accessStore.hideUserApiKey && (
             <>
@@ -3285,6 +3315,10 @@ export function Settings() {
               <KnowledgeSettingsSection />
             </Modal>
           </div>
+        )}
+
+        {showAccountModal && (
+          <AccountModal onClose={() => setShowAccountModal(false)} />
         )}
       </div>
     </ErrorBoundary>

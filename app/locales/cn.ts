@@ -34,6 +34,12 @@ const cn = {
   Chat: {
     SubTitle: (count: number) => `共 ${count} 条对话`,
     InputRestored: "检测到输入内容被系统误删，已自动恢复",
+    Quota: {
+      Blocked: (used: number, limit: number, resetAt: string) =>
+        `今日额度已用完（${used}/${
+          limit === -1 ? "∞" : limit
+        } tokens），${resetAt} 重置`,
+    },
     Attachments: {
       Button: "上传文件",
       Uploading: "上传中…",
@@ -161,7 +167,7 @@ const cn = {
       Regenerate: "重新生成",
       ContinueGenerate: "继续生成",
       ContinueUnsupported: "当前模型不支持继续生成（仅 DeepSeek 支持前缀补全）",
-      RefreshCache: "刷新 SW 缓存",
+      RefreshCache: "刷新缓存",
       Debug: "原始数据",
       UploadSession: "上传这条会话",
       UploadingSession: "正在上传这条会话…",
@@ -302,6 +308,30 @@ const cn = {
       All: "所有语言",
     },
     Avatar: "头像",
+    Account: {
+      Title: "账号设置",
+      SubTitle: (name: string, used: number, limit: number) =>
+        name
+          ? `已登录：${name}（今日 ${used}/${limit === -1 ? "∞" : limit}）`
+          : `未登录：今日 ${used}/${
+              limit === -1 ? "∞" : limit
+            } tokens（按 IP 计算）`,
+      Login: "登录",
+      Logout: "退出登录",
+      LoginSuccess: "登录成功",
+      LoginFailed: "用户名或密码不正确",
+      ServerNotConfigured: "服务端未配置账号系统（AUTH_SECRET / UPSTASH）",
+      Empty: "请输入用户名和密码",
+      UsernamePlaceholder: "用户名",
+      PasswordPlaceholder: "密码",
+      LoggedInAs: (name: string) => `当前账号：${name}`,
+      NotLoggedIn: "未登录（仅使用访问密码）",
+      Unlimited: "当前账号不限额度",
+      NoQuota: "服务端未开启额度限制",
+      Quota: (used: number, limit: number, resetAt: string) =>
+        `今日已用 ${used} / ${limit} tokens · ${resetAt} 重置`,
+      Hint: "账号由管理员通过服务端工具创建；未登录时按 IP 计算每日额度。",
+    },
     FontSize: {
       Title: "字体大小",
       SubTitle: "聊天内容的字体大小",

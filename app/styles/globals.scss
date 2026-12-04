@@ -1066,3 +1066,38 @@ pre {
      这里要单独放行，否则悬停看不到明细 */
   pointer-events: auto;
 }
+
+/* ------------------------- 账号设置弹窗 ------------------------- */
+.account-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 280px;
+
+  .account-status {
+    font-size: 14px;
+    opacity: 0.9;
+  }
+
+  .account-input {
+    width: 100%;
+  }
+
+  .account-quota {
+    font-size: 13px;
+    opacity: 0.75;
+  }
+
+  .account-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    opacity: 0.55;
+  }
+}
+
+/* 额度用完时输入框上方的提示条 */
+.chat-quota-hint {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: #b4532a;
+}

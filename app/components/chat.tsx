@@ -69,6 +69,8 @@ import { useLowMemoryStore } from "../store/low-memory";
 import { useSyncStore } from "../store/sync";
 import { useKnowledgeStore } from "../store/knowledge";
 import { useScrollTargetStore } from "../store/scroll-target";
+import { useAuthStore } from "../store/auth";
+import { clearDraft, createDraftWriter, readDraft } from "../utils/draft";
 import { PINNED_BUDGET_TOKENS } from "../utils/knowledge/retrieval";
 import { filterValidSectionIds } from "../utils/knowledge/affected";
 import { showKnowledgePreview } from "./knowledge-preview";
@@ -1653,6 +1655,51 @@ function _Chat() {
   const [attachImages, setAttachImages] = useState<string[]>([]);
   /** 已上传（或上传中）的文件附件；图片仍走 attachImages */
   const [attachFiles, setAttachFiles] = useState<ChatAttachment[]>([]);
+
+  /**
+   * 输入框草稿：按会话存 localStorage。
+   *
+   * 老设备上敲一半切到别的应用，回来时标签页可能已经被系统回收重载，
+   * 未发送的内容会全部消失。这里每次输入都去抖写盘，重载后自动恢复。
+   */
+  const sessionIdRef = useRef(session.id);
+  sessionIdRef.current = session.id;
+  const draftWriter = useMemo(
+    () => createDraftWriter(() => sessionIdRef.current),
+    [],
+  );
+  const lastDraftSessionRef = useRef<string | null>(null);
+
+  /**
+   * 进入 / 切换会话时恢复草稿：
+   *   - 先把上一个会话的草稿立刻写掉（不能丢尾巴）；
+   *   - 新会话的输入框如果还是空的，就把它的草稿填回去（标签页被杀过也能恢复）。
+   */
+  useEffect(() => {
+    if (lastDraftSessionRef.current === session.id) return;
+
+    draftWriter.flush();
+    lastDraftSessionRef.current = session.id;
+
+    if (userInputRef.current) return;
+    const draft = readDraft(session.id);
+    if (draft) applyUserInput(draft);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.id]);
+
+  useEffect(() => {
+    // 页面隐藏 / 关闭前把草稿立刻写掉（去抖的尾巴不能丢）
+    const flush = () => draftWriter.flush();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+      draftWriter.dispose();
+    };
+  }, [draftWriter]);
   /** 上传中 / 失败的状态：id → 文案 */
   const [attachStatus, setAttachStatus] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1826,6 +1873,24 @@ function _Chat() {
       }
     }
 
+    /**
+     * 发送前先看本地缓存的当日额度（服务端转发时会再判一次并 403）。
+     * 这样超限时不会白写一条 user 消息进会话、也不会弹一堆网络错误。
+     */
+    const authState = useAuthStore.getState();
+    if (!authState.canSend()) {
+      showToast(
+        Locale.Chat.Quota.Blocked(
+          authState.used,
+          authState.limit,
+          authState.resetAt
+            ? new Date(authState.resetAt).toLocaleString()
+            : "-",
+        ),
+      );
+      return;
+    }
+
     setIsLoading(true);
     chatStore
       .onUserInput(userInput, attachImages, false, attachFiles, knowledge)
@@ -1834,10 +1899,15 @@ function _Chat() {
         // 这里只是兜底，避免出现 unhandled rejection 把页面带崩。
         console.error("[Chat] failed to send message", error);
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        setIsLoading(false);
+        // 服务端已经把这次的 token 用量记账，刷新一下配额显示
+        void useAuthStore.getState().refresh();
+      });
     setAttachImages([]);
     setAttachFiles([]);
     chatStore.setLastInput(userInput);
+    clearDraft(session.id);
     applyUserInput("");
     setPromptHints([]);
     if (!isMobileScreen) inputRef.current?.focus();
@@ -2069,7 +2139,11 @@ function _Chat() {
           (session) => (session.messages = messagesBeforeResend),
         );
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        setIsLoading(false);
+        // 服务端已经把这次的 token 用量记账，刷新一下配额显示
+        void useAuthStore.getState().refresh();
+      });
     // 移动端不自动聚焦：会直接弹出键盘挡住内容
     if (!isMobileScreen) inputRef.current?.focus();
   };
@@ -3575,6 +3649,8 @@ function _Chat() {
                     // 记一笔：失焦期间只要来过 input 事件，就不是“被静默吞掉”
                     inputEventsWhileAwayRef.current += 1;
                     onInput(e.currentTarget.value);
+                    // 草稿去抖写盘：标签页被杀掉也能恢复
+                    draftWriter.update(e.currentTarget.value);
                   }}
                   onFocus={handleInputFocus}
                   onBlur={handleInputBlur}

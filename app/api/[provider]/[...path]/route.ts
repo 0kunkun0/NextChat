@@ -16,8 +16,13 @@ import { handle as xaiHandler } from "../../xai";
 import { handle as chatglmHandler } from "../../glm";
 import { handle as proxyHandler } from "../../proxy";
 import { handle as ai302Handler } from "../../302ai";
+import {
+  checkQuota,
+  quotaExceededResponse,
+} from "@/app/utils/server/quota-gate";
+import { withUsageTracking } from "@/app/utils/server/usage-tracking";
 
-async function handle(
+async function dispatch(
   req: NextRequest,
   { params }: { params: { provider: string; path: string[] } },
 ) {
@@ -58,6 +63,35 @@ async function handle(
     default:
       return proxyHandler(req, { params });
   }
+}
+
+/**
+ * 所有 provider 请求的统一入口：**先查当日 token 额度，再转发**。
+ *
+ * 额度由服务端判定（登录账号按账号限额、未登录按 IP），客户端绕过不了；
+ * 拿不到 Upstash 配置时 checkQuota 返回 null，等同于不限制（保持老部署可用）。
+ */
+async function handle(
+  req: NextRequest,
+  ctx: { params: { provider: string; path: string[] } },
+) {
+  let gate = null;
+  try {
+    gate = await checkQuota(req);
+  } catch (e) {
+    // 配额系统自身出错不应该把正常请求打死
+    console.warn("[Quota] gate failed, allowing request", e);
+  }
+
+  if (gate && !gate.allowed) {
+    return quotaExceededResponse(gate);
+  }
+
+  const response = await dispatch(req, ctx);
+  if (!gate) return response;
+
+  // 透明转发 + 旁路统计本次用量（SSE 与 JSON 都支持）
+  return withUsageTracking(response, gate.principal);
 }
 
 export const GET = handle;

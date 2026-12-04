@@ -19,7 +19,9 @@ describe("platform detection", () => {
   });
 
   test("isFirefox matches only firefox user agents", () => {
-    setUserAgent("Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0");
+    setUserAgent(
+      "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0",
+    );
     expect(isFirefox()).toBe(true);
     setUserAgent("Mozilla/5.0 (Windows NT 10.0) Chrome/120.0 Safari/537.36");
     expect(isFirefox()).toBe(false);

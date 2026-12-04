@@ -1,0 +1,164 @@
+/**
+ * 服务端用户库：存到 Upstash（REST）的 `nextchat-users` 这个 key 里。
+ *
+ * 只依赖 fetch / WebCrypto，所以 edge 和 node 两种 runtime 都能用。
+ *
+ * 环境变量：
+ *   - `UPSTASH_URL`   Upstash REST 地址（https://xxx.upstash.io）
+ *   - `UPSTASH_TOKEN` Upstash REST token（写权限）
+ */
+
+export type UserRecord = {
+  username: string;
+  /** PBKDF2 盐（base64url） */
+  salt: string;
+  /** PBKDF2 结果（base64url） */
+  passHash: string;
+  /**
+   * 每日 token 限额：
+   *   -1  = 无限
+   *   0..1e8 = 每天上限
+   */
+  dailyTokenLimit: number;
+  createdAt: number;
+  updatedAt: number;
+  disabled?: boolean;
+  note?: string;
+};
+
+/** 一条用量记录：按「自然日」累加 */
+export type UsageRecord = {
+  /** YYYY-MM-DD（UTC+8） */
+  day: string;
+  tokens: number;
+};
+
+export type UsersDb = {
+  version: 1;
+  users: Record<string, UserRecord>;
+  /** key: `user:<username>` 或 `ip:<ip>` */
+  usage: Record<string, UsageRecord>;
+  updatedAt: number;
+};
+
+export const USERS_DB_KEY = "nextchat-users";
+/** 用户每日限额的合法上限（需求：-1 ~ 1e8） */
+export const MAX_DAILY_TOKEN_LIMIT = 100_000_000;
+
+export function emptyDb(): UsersDb {
+  return { version: 1, users: {}, usage: {}, updatedAt: 0 };
+}
+
+export function usersDbConfig(): { url: string; token: string } | null {
+  const url = (process.env.UPSTASH_URL ?? "").trim().replace(/\/+$/, "");
+  const token = (process.env.UPSTASH_TOKEN ?? "").trim();
+  if (!url || !token) return null;
+  return { url, token };
+}
+
+/** 读用户库；key 不存在时返回空库 */
+export async function readUsersDb(
+  fetchImpl: typeof fetch = fetch,
+): Promise<UsersDb> {
+  const config = usersDbConfig();
+  if (!config) return emptyDb();
+
+  const res = await fetchImpl(
+    `${config.url}/get/${encodeURIComponent(USERS_DB_KEY)}`,
+    {
+      headers: { Authorization: `Bearer ${config.token}` },
+      cache: "no-store",
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`UPSTASH_GET_${res.status}`);
+  }
+  const body = (await res.json().catch(() => null)) as any;
+  const raw = body?.result;
+  if (typeof raw !== "string" || raw.length === 0) return emptyDb();
+
+  try {
+    const parsed = JSON.parse(raw);
+    return normalizeDb(parsed);
+  } catch {
+    throw new Error("USERS_DB_CORRUPT");
+  }
+}
+
+/** 覆盖写用户库 */
+export async function writeUsersDb(
+  db: UsersDb,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const config = usersDbConfig();
+  if (!config) throw new Error("UPSTASH_NOT_CONFIGURED");
+
+  db.updatedAt = Date.now();
+  const res = await fetchImpl(
+    `${config.url}/set/${encodeURIComponent(USERS_DB_KEY)}`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.token}` },
+      body: JSON.stringify(db),
+      cache: "no-store",
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`UPSTASH_SET_${res.status}`);
+  }
+}
+
+/** 容错：外部数据可能是手写的 / 旧版本 */
+export function normalizeDb(input: unknown): UsersDb {
+  const db = emptyDb();
+  if (!input || typeof input !== "object") return db;
+  const raw = input as any;
+
+  if (raw.users && typeof raw.users === "object") {
+    for (const [key, value] of Object.entries<any>(raw.users)) {
+      if (!value || typeof value !== "object") continue;
+      const username = String(value.username ?? key).trim();
+      if (!username) continue;
+      const limit = Number(value.dailyTokenLimit);
+      db.users[username] = {
+        username,
+        salt: String(value.salt ?? ""),
+        passHash: String(value.passHash ?? ""),
+        dailyTokenLimit: Number.isFinite(limit) ? clampLimit(limit) : -1,
+        createdAt: Number(value.createdAt) || 0,
+        updatedAt: Number(value.updatedAt) || 0,
+        disabled: value.disabled === true,
+        note: typeof value.note === "string" ? value.note : undefined,
+      };
+    }
+  }
+
+  if (raw.usage && typeof raw.usage === "object") {
+    for (const [key, value] of Object.entries<any>(raw.usage)) {
+      if (!value || typeof value !== "object") continue;
+      const day = String(value.day ?? "");
+      const tokens = Number(value.tokens);
+      if (!day || !Number.isFinite(tokens)) continue;
+      db.usage[key] = { day, tokens: Math.max(0, Math.floor(tokens)) };
+    }
+  }
+
+  return db;
+}
+
+/** 限额夹到 [-1, 1e8]，非 -1 的负数按 0 处理 */
+export function clampLimit(limit: number): number {
+  const value = Math.trunc(Number(limit));
+  if (!Number.isFinite(value)) return -1;
+  if (value < 0) return -1;
+  return Math.min(MAX_DAILY_TOKEN_LIMIT, value);
+}
+
+/** 用户名规范化：去空白、限长、只允许常见字符 */
+export function normalizeUsername(input: unknown): string {
+  const name = String(input ?? "").trim();
+  if (!name) return "";
+  if (name.length > 32) return "";
+  if (!/^[\w.\-@\u4e00-\u9fa5]+$/.test(name)) return "";
+  return name;
+}

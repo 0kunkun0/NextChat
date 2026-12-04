@@ -37,6 +37,12 @@ const en: LocaleType = {
     SubTitle: (count: number) => `${count} messages`,
     InputRestored:
       "The system removed your text — it has been restored automatically",
+    Quota: {
+      Blocked: (used: number, limit: number, resetAt: string) =>
+        `Daily quota used up (${used}/${
+          limit === -1 ? "∞" : limit
+        } tokens), resets at ${resetAt}`,
+    },
     Attachments: {
       Button: "Upload file",
       Uploading: "Uploading…",
@@ -309,6 +315,31 @@ const en: LocaleType = {
       All: "All Languages",
     },
     Avatar: "Avatar",
+    Account: {
+      Title: "Account",
+      SubTitle: (name: string, used: number, limit: number) =>
+        name
+          ? `Signed in: ${name} (today ${used}/${limit === -1 ? "∞" : limit})`
+          : `Not signed in: ${used}/${
+              limit === -1 ? "∞" : limit
+            } tokens today (by IP)`,
+      Login: "Sign in",
+      Logout: "Sign out",
+      LoginSuccess: "Signed in",
+      LoginFailed: "Wrong username or password",
+      ServerNotConfigured:
+        "Account system is not configured (AUTH_SECRET / UPSTASH)",
+      Empty: "Username and password are required",
+      UsernamePlaceholder: "Username",
+      PasswordPlaceholder: "Password",
+      LoggedInAs: (name: string) => `Signed in as ${name}`,
+      NotLoggedIn: "Not signed in (access code only)",
+      Unlimited: "This account has no daily limit",
+      NoQuota: "Quota is not enabled on the server",
+      Quota: (used: number, limit: number, resetAt: string) =>
+        `Used ${used} / ${limit} tokens today · resets at ${resetAt}`,
+      Hint: "Accounts are created by the admin through the server tool. When not signed in, the daily quota is counted per IP.",
+    },
     FontSize: {
       Title: "Font Size",
       SubTitle: "Adjust font size of chat content",

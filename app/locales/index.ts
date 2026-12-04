@@ -10,7 +10,7 @@ const localStorage = safeLocalStorage();
 
 const ALL_LANGS = {
   cn,
-  en
+  en,
 };
 
 export type Lang = keyof typeof ALL_LANGS;
@@ -19,7 +19,7 @@ export const AllLangs = Object.keys(ALL_LANGS) as Lang[];
 
 export const ALL_LANG_OPTIONS: Record<Lang, string> = {
   cn: "简体中文",
-  en: "English"
+  en: "English",
 };
 
 const LANG_KEY = "lang";
@@ -87,7 +87,7 @@ export function getISOLang() {
 const DEFAULT_STT_LANG = "zh-CN";
 export const STT_LANG_MAP: Record<Lang, string> = {
   cn: "zh-CN",
-  en: "en-US"
+  en: "en-US",
 };
 
 export function getSTTLang(): string {
