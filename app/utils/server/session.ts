@@ -17,6 +17,8 @@ export type SessionPayload = {
   u: string;
   /** 过期时间（毫秒） */
   exp: number;
+  /** 角色（管理控制台用） */
+  r?: "admin" | "user";
 };
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -63,10 +65,15 @@ async function hmacKey(): Promise<CryptoKey> {
 export async function signSession(
   username: string,
   now = Date.now(),
+  role?: "admin" | "user",
 ): Promise<string | null> {
   if (!sessionSecretConfigured()) return null;
 
-  const payload: SessionPayload = { u: username, exp: now + SESSION_TTL_MS };
+  const payload: SessionPayload = {
+    u: username,
+    exp: now + SESSION_TTL_MS,
+    ...(role ? { r: role } : {}),
+  };
   const body = toBase64Url(
     new TextEncoder().encode(JSON.stringify(payload)) as any,
   );

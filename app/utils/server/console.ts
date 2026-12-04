@@ -1,0 +1,534 @@
+import { helpLines } from "../console-help";
+import { hashPassword, isPasswordAcceptable, verifyPassword } from "./password";
+import { clampLimit, type UsersDb } from "./users-db";
+import { computeQuota, dayKey } from "./quota";
+import { normalizeUsername, MAX_DAILY_TOKEN_LIMIT } from "./users-db";
+
+/**
+ * 管理控制台的命令引擎。
+ *
+ * 设计上**只有一份命令实现**：Web 控制台和命令行工具都是把一行文本 POST 到
+ * `/api/console/exec`，由这里解析执行。这样两边行为永远一致。
+ *
+ * 与 cmd_example.pseudo 的差异（有意为之）：
+ *   - 所有修改**立即写库**（不再需要 `save` 才生效）。`save` 保留为兼容命令，
+ *     会打印“已实时保存”，避免用户因为忘记 save 丢配置。
+ *
+ * 命令：
+ *   init                              初始化用户系统（创建 admin / Admin@123）
+ *   login <user> <pwd>                登录，返回会话令牌
+ *   logout                            退出（客户端丢弃令牌）
+ *   get limit                         查看自己的每日额度
+ *   set password <pwd>                修改自己的密码
+ *   get user <user>                   查看某个用户（管理员）
+ *   add user <user> <pwd> [limit]     添加用户（管理员，默认 1000）
+ *   list user                         列出所有用户（管理员）
+ *   set user limit <user> <limit>     改额度（管理员）
+ *   set user password <user> <pwd>    改密码（管理员）
+ *   set user enable|disable <user>    启用 / 禁用（管理员）
+ *   del user <user>                   删除用户（管理员）
+ *   download all                      导出用户库 JSON（管理员）
+ *   upload all <json>                 导入用户库 JSON（管理员）
+ *   save / help / clear               辅助命令
+ */
+
+export type ConsoleRole = "admin" | "user";
+
+export type ConsolePrincipal = {
+  username: string;
+  role: ConsoleRole;
+} | null;
+
+export type ConsoleResult = {
+  /** 要打印到控制台的行 */
+  lines: string[];
+  /** 本次登录成功时返回的会话令牌 */
+  token?: string;
+  /** 登录后的用户名 / 角色（客户端显示提示符用） */
+  user?: string;
+  role?: ConsoleRole;
+  /** 是否有改动（改动已由调用方写库） */
+  changed?: boolean;
+  /** 需要客户端保存成文件的内容（download all） */
+  download?: { filename: string; content: string };
+  /** 是否执行了清屏 */
+  clear?: boolean;
+};
+
+export type ConsoleDeps = {
+  /** 持久化用户库（由路由注入 Upstash 写入） */
+  save: (db: UsersDb) => Promise<void>;
+  /** 签发控制台会话令牌 */
+  signToken: (username: string, role: ConsoleRole) => Promise<string | null>;
+};
+
+export const ADMIN_DEFAULT_PASSWORD = "Admin@123";
+export const DEFAULT_USER_LIMIT = 1000;
+
+const HELP_LINES = helpLines();
+
+/** 把命令行按空白切分（支持双引号包住带空格的参数） */
+export function tokenize(line: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+
+  for (const char of line.trim()) {
+    if (quote) {
+      if (char === quote) quote = null;
+      else current += char;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (/\s/.test(char)) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += char;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function formatLimit(limit: number): string {
+  return limit === -1 ? "不限（-1）" : String(limit);
+}
+
+function error(message: string): ConsoleResult {
+  return { lines: [`错误：${message}`] };
+}
+
+function requireLogin(principal: ConsolePrincipal): ConsoleResult | null {
+  if (!principal) return error("请先登录：login <用户名> <密码>");
+  return null;
+}
+
+function requireAdmin(principal: ConsolePrincipal): ConsoleResult | null {
+  const notLoggedIn = requireLogin(principal);
+  if (notLoggedIn) return notLoggedIn;
+  if (principal!.role !== "admin") return error("该命令需要管理员权限");
+  return null;
+}
+
+function parseLimit(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || !Number.isInteger(value)) return null;
+  if (value < -1 || value > MAX_DAILY_TOKEN_LIMIT) return null;
+  return clampLimit(value);
+}
+
+export async function executeConsoleCommand(
+  line: string,
+  db: UsersDb,
+  principal: ConsolePrincipal,
+  deps: ConsoleDeps,
+  now = Date.now(),
+): Promise<ConsoleResult> {
+  /**
+   * `upload all <JSON>` 的内容里一定有引号 / 空格 / 换行，不能走分词 ——
+   * 直接从原文里截取后半段。
+   */
+  const uploadMatch = /^\s*upload\s+all\s+([\s\S]+)$/i.exec(line);
+  if (uploadMatch) {
+    return handleUpload(uploadMatch[1].trim(), db, principal, deps, now);
+  }
+
+  const tokens = tokenize(line);
+  if (tokens.length === 0) return { lines: [] };
+
+  const [cmd, ...args] = tokens;
+  const lower = cmd.toLowerCase();
+
+  /* ------------------------------ 基础命令 ------------------------------ */
+
+  if (lower === "help" || cmd === "?") {
+    return { lines: HELP_LINES };
+  }
+
+  if (lower === "clear" || lower === "cls") {
+    return { lines: [], clear: true };
+  }
+
+  if (lower === "exit" || lower === "quit") {
+    return { lines: ["（命令行工具里输入 exit 即可退出）"] };
+  }
+
+  if (lower === "save") {
+    return {
+      lines: ["已保存（所有修改都会实时写入数据库，无需手动提交）"],
+    };
+  }
+
+  if (lower === "init") {
+    if (Object.keys(db.users).length > 0) {
+      return error("用户系统已经初始化过了");
+    }
+    const { salt, passHash } = await hashPassword(ADMIN_DEFAULT_PASSWORD);
+    db.users.admin = {
+      username: "admin",
+      salt,
+      passHash,
+      dailyTokenLimit: -1,
+      role: "admin",
+      createdAt: now,
+      updatedAt: now,
+    };
+    await deps.save(db);
+    return {
+      lines: [
+        "初始化完成。",
+        `管理员账号：admin    初始密码：${ADMIN_DEFAULT_PASSWORD}`,
+        "请立刻用 set password <新密码> 修改密码。",
+      ],
+      changed: true,
+    };
+  }
+
+  if (lower === "login") {
+    const [username, password] = args;
+    if (!username || !password) {
+      return error("用法：login <用户名> <密码>");
+    }
+    const user = db.users[normalizeUsername(username)];
+    if (!user || user.disabled) return error("用户名或密码不正确");
+    const ok = await verifyPassword(password, user.salt, user.passHash);
+    if (!ok) return error("用户名或密码不正确");
+
+    const role: ConsoleRole = user.role === "admin" ? "admin" : "user";
+    const token = await deps.signToken(user.username, role);
+    if (!token) {
+      return error("服务端未配置会话密钥（AUTH_SECRET / REMOTE_CTRL_TOKEN）");
+    }
+    const quota = computeQuota(db, { username: user.username }, now);
+    return {
+      lines: [
+        `登录成功：${user.username}（${
+          role === "admin" ? "管理员" : "普通用户"
+        }）`,
+        `今日额度：${formatLimit(quota.limit)}，已用 ${quota.used}`,
+      ],
+      token,
+      user: user.username,
+      role,
+    };
+  }
+
+  if (lower === "logout") {
+    return {
+      lines: ["已退出登录（本地令牌已丢弃）"],
+      user: "",
+      role: undefined,
+    };
+  }
+
+  if (lower === "get" && args[0]?.toLowerCase() === "limit") {
+    const notLoggedIn = requireLogin(principal);
+    if (notLoggedIn) return notLoggedIn;
+    const user = db.users[principal!.username];
+    if (!user) return error("当前账号不存在（可能已被管理员删除）");
+    const quota = computeQuota(db, { username: user.username }, now);
+    return {
+      lines: [
+        `当前账号：${user.username}`,
+        `每日额度：${formatLimit(quota.limit)}`,
+        `今日已用：${quota.used}`,
+      ],
+    };
+  }
+
+  if (lower === "set" && args[0]?.toLowerCase() === "password") {
+    const notLoggedIn = requireLogin(principal);
+    if (notLoggedIn) return notLoggedIn;
+    const password = args[1];
+    if (!isPasswordAcceptable(password ?? "")) {
+      return error("密码至少 6 位、最多 128 位");
+    }
+    const user = db.users[principal!.username];
+    if (!user) return error("当前账号不存在");
+    const { salt, passHash } = await hashPassword(password!);
+    user.salt = salt;
+    user.passHash = passHash;
+    user.updatedAt = now;
+    await deps.save(db);
+    return { lines: ["密码已修改"], changed: true };
+  }
+
+  /* ------------------------------ 管理员命令 ------------------------------ */
+
+  if (lower === "add" && args[0]?.toLowerCase() === "user") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+
+    const [, name, password, limitRaw] = args;
+    const username = normalizeUsername(name);
+    if (!username)
+      return error("用户名不合法（1-32 位，字母数字 . - _ @ 或中文）");
+    if (!isPasswordAcceptable(password ?? "")) {
+      return error("密码至少 6 位、最多 128 位");
+    }
+    if (db.users[username]) return error(`用户 ${username} 已存在`);
+
+    const limit =
+      limitRaw === undefined ? DEFAULT_USER_LIMIT : parseLimit(limitRaw);
+    if (limit === null) {
+      return error(`limit 必须是 -1 ~ ${MAX_DAILY_TOKEN_LIMIT} 的整数`);
+    }
+
+    const { salt, passHash } = await hashPassword(password!);
+    db.users[username] = {
+      username,
+      salt,
+      passHash,
+      dailyTokenLimit: limit,
+      role: "user",
+      createdAt: now,
+      updatedAt: now,
+    };
+    await deps.save(db);
+    return {
+      lines: [`已添加用户 ${username}（每日额度 ${formatLimit(limit)}）`],
+      changed: true,
+    };
+  }
+
+  if (lower === "list" && args[0]?.toLowerCase() === "user") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+
+    const users = Object.values(db.users).sort((a, b) =>
+      a.username.localeCompare(b.username),
+    );
+    if (users.length === 0) return { lines: ["（还没有任何用户）"] };
+
+    const lines = [
+      `用户列表（${users.length} 个，今天 ${dayKey(now)}）：`,
+      "用户名            角色    额度        今日已用  状态",
+    ];
+    for (const user of users) {
+      const quota = computeQuota(db, { username: user.username }, now);
+      lines.push(
+        [
+          user.username.padEnd(16, " "),
+          (user.role === "admin" ? "管理员" : "用户").padEnd(6, " "),
+          formatLimit(user.dailyTokenLimit).padEnd(10, " "),
+          String(quota.used).padEnd(8, " "),
+          user.disabled ? "已禁用" : "正常",
+        ].join(" "),
+      );
+    }
+    return { lines };
+  }
+
+  if (lower === "get" && args[0]?.toLowerCase() === "user") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+    const username = normalizeUsername(args[1]);
+    const user = db.users[username];
+    if (!user) return error(`用户 ${args[1] ?? ""} 不存在`);
+    const quota = computeQuota(db, { username: user.username }, now);
+    return {
+      lines: [
+        `用户名：${user.username}`,
+        `角色：${user.role === "admin" ? "管理员" : "用户"}`,
+        `每日额度：${formatLimit(user.dailyTokenLimit)}`,
+        `今日已用：${quota.used}`,
+        `状态：${user.disabled ? "已禁用" : "正常"}`,
+        `创建时间：${new Date(user.createdAt || 0).toLocaleString()}`,
+      ],
+    };
+  }
+
+  if (lower === "set" && args[0]?.toLowerCase() === "user") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+
+    const action = (args[1] ?? "").toLowerCase();
+    const username = normalizeUsername(args[2]);
+    const user = db.users[username];
+    if (!user) return error(`用户 ${args[2] ?? ""} 不存在`);
+
+    if (action === "limit") {
+      const limit = parseLimit(args[3]);
+      if (limit === null) {
+        return error(`limit 必须是 -1 ~ ${MAX_DAILY_TOKEN_LIMIT} 的整数`);
+      }
+      user.dailyTokenLimit = limit;
+      user.updatedAt = now;
+      await deps.save(db);
+      return {
+        lines: [`已把 ${user.username} 的每日额度改为 ${formatLimit(limit)}`],
+        changed: true,
+      };
+    }
+
+    if (action === "password") {
+      const password = args[3];
+      if (!isPasswordAcceptable(password ?? "")) {
+        return error("密码至少 6 位、最多 128 位");
+      }
+      const { salt, passHash } = await hashPassword(password!);
+      user.salt = salt;
+      user.passHash = passHash;
+      user.updatedAt = now;
+      await deps.save(db);
+      return { lines: [`已修改 ${user.username} 的密码`], changed: true };
+    }
+
+    if (action === "enable" || action === "disable") {
+      user.disabled = action === "disable";
+      user.updatedAt = now;
+      await deps.save(db);
+      return {
+        lines: [`已${action === "disable" ? "禁用" : "启用"} ${user.username}`],
+        changed: true,
+      };
+    }
+
+    return error("用法：set user limit|password|enable|disable <用户> ...");
+  }
+
+  if (lower === "del" && args[0]?.toLowerCase() === "user") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+
+    const username = normalizeUsername(args[1]);
+    const user = db.users[username];
+    if (!user) return error(`用户 ${args[1] ?? ""} 不存在`);
+    if (user.username === principal!.username) {
+      return error("不能删除当前登录的账号");
+    }
+    if (user.role === "admin") {
+      const admins = Object.values(db.users).filter(
+        (item) => item.role === "admin" && !item.disabled,
+      );
+      if (admins.length <= 1) return error("至少要保留一个可用的管理员账号");
+    }
+
+    delete db.users[username];
+    delete db.usage[`user:${username}`];
+    await deps.save(db);
+    return { lines: [`已删除用户 ${username}`], changed: true };
+  }
+
+  if (lower === "download" && args[0]?.toLowerCase() === "all") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+    return {
+      lines: [
+        `已导出 ${Object.keys(db.users).length} 个用户`,
+        "（包含密码哈希，请妥善保管）",
+      ],
+      download: {
+        filename: `nextchat-users-${dayKey(now)}.json`,
+        content: JSON.stringify(db, null, 2),
+      },
+    };
+  }
+
+  if (lower === "upload") {
+    return error(
+      "用法：upload all <JSON 内容>（命令行工具支持 upload all <文件路径>）",
+    );
+  }
+
+  return {
+    lines: [`未知命令：${cmd}`, "输入 help 或 ? 查看可用命令"],
+  };
+}
+
+/** 导入时只保留认识的字段，避免把脏数据写进库 */
+function normalizeImportedDb(input: any): {
+  users: UsersDb["users"];
+  usage: UsersDb["usage"];
+} {
+  const users: UsersDb["users"] = {};
+  const usage: UsersDb["usage"] = {};
+
+  for (const [key, value] of Object.entries<any>(input.users ?? {})) {
+    if (!value || typeof value !== "object") continue;
+    const username = normalizeUsername(value.username ?? key);
+    if (!username || !value.salt || !value.passHash) continue;
+    users[username] = {
+      username,
+      salt: String(value.salt),
+      passHash: String(value.passHash),
+      dailyTokenLimit: clampLimit(
+        value.dailyTokenLimit === undefined
+          ? DEFAULT_USER_LIMIT
+          : value.dailyTokenLimit,
+      ),
+      role: value.role === "admin" ? "admin" : "user",
+      createdAt: Number(value.createdAt) || Date.now(),
+      updatedAt: Number(value.updatedAt) || Date.now(),
+      disabled: value.disabled === true,
+      note: typeof value.note === "string" ? value.note : undefined,
+    };
+  }
+
+  for (const [key, value] of Object.entries<any>(input.usage ?? {})) {
+    if (!value || typeof value !== "object") continue;
+    const day = String(value.day ?? "");
+    const tokens = Number(value.tokens);
+    if (!day || !Number.isFinite(tokens)) continue;
+    usage[key] = { day, tokens: Math.max(0, Math.floor(tokens)) };
+  }
+
+  return { users, usage };
+}
+
+/**
+ * `upload all <JSON>` 的独立处理：payload 原样接收（可能很长 / 带换行）。
+ */
+async function handleUpload(
+  payload: string,
+  db: UsersDb,
+  principal: ConsolePrincipal,
+  deps: ConsoleDeps,
+  now: number,
+): Promise<ConsoleResult> {
+  const notAdmin = requireAdmin(principal);
+  if (notAdmin) return notAdmin;
+
+  // 命令行工具可能会包一层引号，去掉它
+  let text = payload;
+  if (
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith("'") && text.endsWith("'"))
+  ) {
+    text = text.slice(1, -1);
+  }
+
+  let parsed: any;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return error("JSON 解析失败");
+  }
+
+  const users = parsed?.users;
+  if (!users || typeof users !== "object" || !Object.keys(users).length) {
+    return error("JSON 里没有 users，拒绝导入");
+  }
+
+  const normalized = normalizeImportedDb(parsed);
+  if (Object.keys(normalized.users).length === 0) {
+    return error("没有可导入的合法用户（需要 salt / passHash）");
+  }
+
+  for (const key of Object.keys(db.users)) delete db.users[key];
+  for (const key of Object.keys(db.usage)) delete db.usage[key];
+  Object.assign(db.users, normalized.users);
+  Object.assign(db.usage, normalized.usage);
+  await deps.save(db);
+  return {
+    lines: [`已导入 ${Object.keys(normalized.users).length} 个用户`],
+    changed: true,
+  };
+}

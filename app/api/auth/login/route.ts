@@ -64,7 +64,9 @@ export async function POST(req: NextRequest) {
   }
 
   // 同一把钥匙也用来做「反代 cookie 会话」，顺便保证旧用户不会因为登录丢访问码
-  const token = await signSession(username);
+  // 带上角色：网页里登录之后，管理控制台可以直接用（不用再输入一次 login）
+  const role = user.role === "admin" ? "admin" : "user";
+  const token = await signSession(username, Date.now(), role);
   if (!token) return fail(500, "server-not-configured");
 
   const quota = computeQuota(db, { username });

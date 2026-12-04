@@ -75,6 +75,13 @@ class ObjectPersistStorage<S = any> implements PersistStorage<S> {
   }
 
   setItem(name: string, value: any): void {
+    /**
+     * 服务端渲染时也会有代码 import 这些 store（例如 pages 里用到 prompt / sync），
+     * 但服务端既没有 IndexedDB 也没有 localStorage —— 直接跳过，别制造
+     * “indexedDB is not defined / localStorage is not available” 的噪音。
+     */
+    if (typeof window === "undefined") return;
+
     if (!indexedDBStorage.isHydrated(name)) {
       // hydration 还没完成就写，会把默认状态盖到已存的备份上
       console.warn("skip setItem", name);

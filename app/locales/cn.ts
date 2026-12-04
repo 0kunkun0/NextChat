@@ -308,6 +308,18 @@ const cn = {
       All: "所有语言",
     },
     Avatar: "头像",
+    Console: {
+      Title: "管理控制台",
+      SubTitle: "打开命令提示符管理账号（管理员）",
+      Open: "打开",
+      Welcome: "NextChat 管理控制台。输入 help 或点右上角 ? 查看命令。",
+      Placeholder: "输入命令，回车执行",
+      Run: "执行",
+      Help: "帮助",
+      Reconnect: "清除登录",
+      ResetDone: "已清除本地登录状态，需要重新 login。",
+      HelpTip: "命令由服务端执行；修改会立即写入数据库。",
+    },
     Account: {
       Title: "账号设置",
       SubTitle: (name: string, used: number, limit: number) =>

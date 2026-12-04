@@ -315,6 +315,18 @@ const en: LocaleType = {
       All: "All Languages",
     },
     Avatar: "Avatar",
+    Console: {
+      Title: "Admin console",
+      SubTitle: "Open a command prompt to manage accounts (admin)",
+      Open: "Open",
+      Welcome: "NextChat admin console. Type help or press ? for commands.",
+      Placeholder: "Type a command and press Enter",
+      Run: "Run",
+      Help: "Help",
+      Reconnect: "Sign out",
+      ResetDone: "Local login cleared, run login again.",
+      HelpTip: "Commands run on the server; changes are saved immediately.",
+    },
     Account: {
       Title: "Account",
       SubTitle: (name: string, used: number, limit: number) =>

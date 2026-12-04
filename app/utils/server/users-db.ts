@@ -24,6 +24,8 @@ export type UserRecord = {
   updatedAt: number;
   disabled?: boolean;
   note?: string;
+  /** 角色：管理控制台里 admin 才能管理其它账号 */
+  role?: "admin" | "user";
 };
 
 /** 一条用量记录：按「自然日」累加 */
@@ -129,6 +131,7 @@ export function normalizeDb(input: unknown): UsersDb {
         updatedAt: Number(value.updatedAt) || 0,
         disabled: value.disabled === true,
         note: typeof value.note === "string" ? value.note : undefined,
+        role: value.role === "admin" ? "admin" : "user",
       };
     }
   }

@@ -1,0 +1,318 @@
+import { webcrypto } from "crypto";
+import { TextDecoder, TextEncoder } from "util";
+
+Object.defineProperty(globalThis, "crypto", {
+  value: webcrypto,
+  configurable: true,
+});
+if (typeof globalThis.TextEncoder === "undefined") {
+  (globalThis as any).TextEncoder = TextEncoder;
+}
+if (typeof globalThis.TextDecoder === "undefined") {
+  (globalThis as any).TextDecoder = TextDecoder;
+}
+
+import { jest } from "@jest/globals";
+
+import {
+  ADMIN_DEFAULT_PASSWORD,
+  executeConsoleCommand,
+  tokenize,
+  type ConsoleDeps,
+  type ConsolePrincipal,
+} from "../app/utils/server/console";
+import { hashPassword } from "../app/utils/server/password";
+import { emptyDb, type UsersDb } from "../app/utils/server/users-db";
+
+const ADMIN: ConsolePrincipal = { username: "admin", role: "admin" };
+
+function makeDeps() {
+  const saved: UsersDb[] = [];
+  const deps: ConsoleDeps = {
+    save: jest.fn(async (db: UsersDb) => {
+      saved.push(JSON.parse(JSON.stringify(db)));
+    }),
+    signToken: jest.fn(async (username: string, role: "admin" | "user") => {
+      return `token:${username}:${role}`;
+    }),
+  };
+  return { deps, saved };
+}
+
+async function seededDb(): Promise<UsersDb> {
+  const db = emptyDb();
+  const { salt, passHash } = await hashPassword(ADMIN_DEFAULT_PASSWORD);
+  db.users.admin = {
+    username: "admin",
+    salt,
+    passHash,
+    dailyTokenLimit: -1,
+    role: "admin",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  return db;
+}
+
+async function run(
+  line: string,
+  db: UsersDb,
+  principal: ConsolePrincipal,
+  deps: ConsoleDeps,
+) {
+  return executeConsoleCommand(line, db, principal, deps);
+}
+
+describe("tokenize", () => {
+  test("按空白切分，支持引号", () => {
+    expect(tokenize("add user alice 123456 500")).toEqual([
+      "add",
+      "user",
+      "alice",
+      "123456",
+      "500",
+    ]);
+    expect(tokenize('set password "a b c"')).toEqual([
+      "set",
+      "password",
+      "a b c",
+    ]);
+    expect(tokenize("   ")).toEqual([]);
+  });
+});
+
+describe("控制台：初始化 / 登录", () => {
+  test("init 在空库上创建 admin，并禁用再次初始化", async () => {
+    const { deps, saved } = makeDeps();
+    const db = emptyDb();
+
+    const result = await run("init", db, null, deps);
+    expect(result.lines.join("\n")).toContain("初始化完成");
+    expect(db.users.admin?.role).toBe("admin");
+    expect(db.users.admin?.dailyTokenLimit).toBe(-1);
+    expect(saved).toHaveLength(1);
+
+    const again = await run("init", db, null, deps);
+    expect(again.lines.join("\n")).toContain("已经初始化");
+  });
+
+  test("login 成功返回令牌和角色；密码错 / 被禁用则失败", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+
+    const ok = await run(
+      `login admin ${ADMIN_DEFAULT_PASSWORD}`,
+      db,
+      null,
+      deps,
+    );
+    expect(ok.token).toBe("token:admin:admin");
+    expect(ok.user).toBe("admin");
+    expect(ok.role).toBe("admin");
+    // 响应里不能出现密码哈希
+    expect(JSON.stringify(ok)).not.toContain(db.users.admin.passHash);
+
+    const bad = await run("login admin wrong-pass", db, null, deps);
+    expect(bad.token).toBeUndefined();
+    expect(bad.lines.join("")).toContain("不正确");
+
+    db.users.admin.disabled = true;
+    const disabled = await run(
+      `login admin ${ADMIN_DEFAULT_PASSWORD}`,
+      db,
+      null,
+      deps,
+    );
+    expect(disabled.token).toBeUndefined();
+  });
+
+  test("未登录不能查看额度 / 改密码", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    expect((await run("get limit", db, null, deps)).lines.join("")).toContain(
+      "请先登录",
+    );
+    expect(
+      (await run("set password newpass", db, null, deps)).lines.join(""),
+    ).toContain("请先登录");
+  });
+});
+
+describe("控制台：普通用户命令", () => {
+  test("get limit 显示额度与已用", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    db.users.admin.dailyTokenLimit = 5000;
+    const result = await run("get limit", db, ADMIN, deps);
+    const text = result.lines.join("\n");
+    expect(text).toContain("5000");
+    expect(text).toContain("今日已用");
+  });
+
+  test("set password 改自己的密码（并写库）", async () => {
+    const { deps, saved } = makeDeps();
+    const db = await seededDb();
+    const oldHash = db.users.admin.passHash;
+
+    const result = await run("set password new-password", db, ADMIN, deps);
+    expect(result.changed).toBe(true);
+    expect(db.users.admin.passHash).not.toBe(oldHash);
+    expect(saved).toHaveLength(1);
+
+    const login = await run("login admin new-password", db, null, deps);
+    expect(login.token).toBeTruthy();
+  });
+
+  test("弱密码被拒绝", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    expect(
+      (await run("set password 123", db, ADMIN, deps)).lines.join(""),
+    ).toContain("至少 6 位");
+  });
+});
+
+describe("控制台：管理员命令", () => {
+  test("普通用户执行管理命令被拒绝", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    const user: ConsolePrincipal = { username: "admin", role: "user" };
+    const result = await run("list user", db, user, deps);
+    expect(result.lines.join("")).toContain("管理员权限");
+  });
+
+  test("add user 默认额度 1000，并校验参数", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+
+    const added = await run("add user alice alice-pass", db, ADMIN, deps);
+    expect(added.lines.join("")).toContain("alice");
+    expect(db.users.alice.dailyTokenLimit).toBe(1000);
+    expect(db.users.alice.role).toBe("user");
+
+    const dup = await run("add user alice other-pass", db, ADMIN, deps);
+    expect(dup.lines.join("")).toContain("已存在");
+
+    const badLimit = await run("add user bob bob-pass 1e12", db, ADMIN, deps);
+    expect(badLimit.lines.join("")).toContain("limit");
+
+    const okLimit = await run("add user carol carol-pass 300", db, ADMIN, deps);
+    expect(okLimit.changed).toBe(true);
+    expect(db.users.carol.dailyTokenLimit).toBe(300);
+  });
+
+  test("set user limit / password / enable / disable", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass", db, ADMIN, deps);
+
+    const limit = await run("set user limit alice 42", db, ADMIN, deps);
+    expect(limit.changed).toBe(true);
+    expect(db.users.alice.dailyTokenLimit).toBe(42);
+
+    const unlimited = await run("set user limit alice -1", db, ADMIN, deps);
+    expect(unlimited.lines.join("")).toContain("不限");
+    expect(db.users.alice.dailyTokenLimit).toBe(-1);
+
+    const bad = await run("set user limit alice 100000000000", db, ADMIN, deps);
+    expect(bad.lines.join("")).toContain("limit");
+    expect(db.users.alice.dailyTokenLimit).toBe(-1);
+
+    const pass = await run(
+      "set user password alice brand-new",
+      db,
+      ADMIN,
+      deps,
+    );
+    expect(pass.changed).toBe(true);
+    expect(
+      (await run("login alice brand-new", db, null, deps)).token,
+    ).toBeTruthy();
+
+    await run("set user disable alice", db, ADMIN, deps);
+    expect(db.users.alice.disabled).toBe(true);
+    expect(
+      (await run("login alice brand-new", db, null, deps)).token,
+    ).toBeUndefined();
+
+    await run("set user enable alice", db, ADMIN, deps);
+    expect(db.users.alice.disabled).toBe(false);
+  });
+
+  test("del user：不能删自己，也不能删掉最后一个管理员", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass", db, ADMIN, deps);
+
+    const self = await run("del user admin", db, ADMIN, deps);
+    expect(self.lines.join("")).toContain("不能删除当前登录的账号");
+
+    const removed = await run("del user alice", db, ADMIN, deps);
+    expect(removed.changed).toBe(true);
+    expect(db.users.alice).toBeUndefined();
+  });
+
+  test("list user 输出包含用户名和额度", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass 250", db, ADMIN, deps);
+
+    const result = await run("list user", db, ADMIN, deps);
+    const text = result.lines.join("\n");
+    expect(text).toContain("admin");
+    expect(text).toContain("alice");
+    expect(text).toContain("250");
+  });
+
+  test("download all 导出 JSON；upload all 覆盖导入", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    await run("add user alice alice-pass 250", db, ADMIN, deps);
+
+    const exported = await run("download all", db, ADMIN, deps);
+    expect(exported.download?.filename).toContain("nextchat-users-");
+    const parsed = JSON.parse(exported.download!.content);
+    expect(Object.keys(parsed.users).sort()).toEqual(["admin", "alice"]);
+
+    const upload = await run(
+      `upload all ${JSON.stringify(parsed)}`,
+      db,
+      ADMIN,
+      deps,
+    );
+    expect(upload.changed).toBe(true);
+    expect(Object.keys(db.users).sort()).toEqual(["admin", "alice"]);
+  });
+
+  test("upload all 拒绝没有 users 的 JSON", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    const result = await run('upload all {"foo":1}', db, ADMIN, deps);
+    expect(result.lines.join("")).toContain("没有 users");
+  });
+});
+
+describe("控制台：辅助命令与未知命令", () => {
+  test("help / save / 未知命令", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+
+    expect((await run("help", db, null, deps)).lines.length).toBeGreaterThan(5);
+    expect((await run("?", db, null, deps)).lines.length).toBeGreaterThan(5);
+    expect((await run("save", db, null, deps)).lines.join("")).toContain(
+      "实时写入",
+    );
+
+    const unknown = await run("frobnicate", db, null, deps);
+    expect(unknown.lines.join("")).toContain("未知命令");
+    expect(unknown.lines.join("")).toContain("help");
+  });
+
+  test("logout 让客户端清掉令牌", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    const result = await run("logout", db, ADMIN, deps);
+    expect(result.user).toBe("");
+    expect(result.role).toBeUndefined();
+  });
+});

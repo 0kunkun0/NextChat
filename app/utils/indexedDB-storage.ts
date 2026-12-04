@@ -104,6 +104,12 @@ class IndexedDBStorage implements StateStorage {
   }
 
   public async getItem(name: string): Promise<string | null> {
+    /**
+     * 服务端渲染时也会 import 这些 store，但服务端没有 IndexedDB / localStorage。
+     * 直接返回 null（用默认值渲染），省掉一堆 "localStorage is not available" 噪音。
+     */
+    if (typeof window === "undefined") return null;
+
     try {
       const value = (await get(name)) || localStorage.getItem(name);
       return value;

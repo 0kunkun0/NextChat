@@ -1,0 +1,29 @@
+1. 基本操作
+get XXX             获取 XXX 的值
+set XXX YYY         设置 XXX 的值为 YYY
+del XXX             删除 XXX
+
+2. 基本管理
+init                    初始化用户系统, 添加 admin 账户并设置初始密码 Admin@123, 用户系统已初始化会报错
+save                    将本次的操作提交到数据库中
+login [user] [pwd]      以指定用户和密码登录并认证
+
+3. 一般用户可用
+get limit           获取当前用户的 Token 限制
+set password [pwd]  修改密码
+logout              退出登录
+
+4. 管理员可用
+add user [user] [pwd] [limit]   添加用户并启用, limit 为 Token 限制, 默认为 1000
+list user                       列出所有用户
+set user limit [user] [limit]   修改用户 Token 限制
+set user password [user] [pwd]  修改用户密码
+set user enable [user]          启用用户账号
+set user disable [user]         禁用用户账号
+del user [user]                 删除用户
+download all                    下载用户消息 JSON
+upload all [file]               上传用户消息 JSON (粘贴内容或指定文件)
+
+5. 安全相关
+get status                      获取当前账号登录的时间和 IP 列表 (保留 10 条)
+list user status                列出所有用户登录的时间和 IP 列表 (管理员, 保留 10 条)

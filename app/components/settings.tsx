@@ -109,6 +109,7 @@ import { useKnowledgeStore } from "../store/knowledge";
 import { LocalBackupSection } from "./local-backup";
 import { refreshServiceWorkerCache } from "../utils/sw-version";
 import { AccountModal } from "./account";
+import { ConsoleModal } from "./console";
 import { useAuthStore } from "../store/auth";
 import {
   archiveFileName,
@@ -1828,6 +1829,7 @@ export function Settings() {
 
   const auth = useAuthStore();
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showConsole, setShowConsole] = useState(false);
 
   // 打开设置页时刷新一次配额（不阻塞渲染）
   useEffect(() => {
@@ -2744,6 +2746,17 @@ export function Settings() {
             />
           </ListItem>
 
+          {/* 管理控制台：命令在服务端执行，命令行工具用的是同一个接口 */}
+          <ListItem
+            title={Locale.Settings.Console.Title}
+            subTitle={Locale.Settings.Console.SubTitle}
+          >
+            <IconButton
+              text={Locale.Settings.Console.Open}
+              onClick={() => setShowConsole(true)}
+            />
+          </ListItem>
+
           {accessCodeComponent}
         </List>
 
@@ -3320,6 +3333,8 @@ export function Settings() {
         {showAccountModal && (
           <AccountModal onClose={() => setShowAccountModal(false)} />
         )}
+
+        {showConsole && <ConsoleModal onClose={() => setShowConsole(false)} />}
       </div>
     </ErrorBoundary>
   );

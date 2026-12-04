@@ -51,7 +51,8 @@ masks.json
 # mcp config
 app/mcp/mcp_config.json
 
-# tempfile
+# temp file
 *.temp
+*.tmp
 # 构建时生成（scripts/write-build-hash.mjs）
 public/build-hash.json
