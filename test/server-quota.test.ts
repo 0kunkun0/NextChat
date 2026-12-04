@@ -15,7 +15,6 @@ import {
   normalizeUsername,
   readUsersDb,
   USERS_DB_KEY,
-  usersDbConfig,
   writeUsersDb,
   type UsersDb,
 } from "../app/utils/server/users-db";

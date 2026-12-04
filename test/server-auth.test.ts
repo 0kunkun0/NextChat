@@ -1,6 +1,5 @@
 import { webcrypto } from "crypto";
 import { TextDecoder, TextEncoder } from "util";
-import { jest } from "@jest/globals";
 
 // jsdom 的 crypto 没有 subtle，这里用 Node 的实现
 Object.defineProperty(globalThis, "crypto", {

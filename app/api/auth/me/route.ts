@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
 }
 
 /** 从请求头里取客户端 IP（和现有 auth.ts 的逻辑保持一致） */
-export function clientIp(req: NextRequest): string {
+function clientIp(req: NextRequest): string {
   const real = req.headers.get("x-real-ip");
   const forwarded = req.headers.get("x-forwarded-for");
   const ip =
