@@ -594,7 +594,11 @@ function SyncConfigModal(props: { onClose?: () => void }) {
           <List>
             <ListItem
               title={Locale.Settings.Sync.Config.UpStash.Default.Title}
-              subTitle={Locale.Settings.Sync.Config.UpStash.Default.SubTitle}
+              subTitle={
+                auth.username
+                  ? Locale.Settings.Sync.Config.UpStash.Default.SubTitle
+                  : Locale.Settings.Sync.Config.UpStash.Default.LoginRequired
+              }
             >
               <IconButton
                 icon={<DownloadIcon />}
@@ -604,7 +608,8 @@ function SyncConfigModal(props: { onClose?: () => void }) {
                     : Locale.Settings.Sync.Config.UpStash.Default.Button
                 }
                 bordered
-                disabled={loadingDefaults || mustUseOwnDb}
+                // 只有登录账号才能取服务端配置（访问密码只能拿来试用模型）
+                disabled={!auth.username || loadingDefaults || mustUseOwnDb}
                 onClick={fetchUpstashDefaults}
               />
             </ListItem>

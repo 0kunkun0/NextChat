@@ -30,6 +30,7 @@ import { getClientConfig } from "../config/client";
 import { type ClientApi, getClientApi } from "../client/api";
 import { useAccessStore, useChatStore } from "../store";
 import { useDebugLogStore } from "../store/debug-log";
+import { useAuthStore } from "../store/auth";
 import clsx from "clsx";
 import { initializeMcpSystem, isMcpEnabled } from "../mcp/actions";
 
@@ -337,6 +338,10 @@ export function Home() {
       }
     };
     runWhenIdle(initMcp, 4000);
+
+    // 尽早拿一次账号状态（登录态 / 级别 / 配额）：新建对话的授权提示、
+    // 同步设置的锁定都依赖它，别等到打开设置页才拉。
+    runWhenIdle(() => void useAuthStore.getState().refresh(), 1200);
   }, []);
 
   if (!useHasHydrated()) {

@@ -2274,6 +2274,8 @@ function _Chat() {
   };
 
   const accessStore = useAccessStore();
+  // 订阅账号状态：登录态变化后要立刻重算「未授权提示」
+  const authStore = useAuthStore();
   const [speechStatus, setSpeechStatus] = useState(false);
   const [speechLoading, setSpeechLoading] = useState(false);
 
@@ -2329,7 +2331,14 @@ function _Chat() {
     session.messages.at(0)?.content !== BOT_HELLO.content
   ) {
     const copiedHello = Object.assign({}, BOT_HELLO);
-    if (!accessStore.isAuthorized()) {
+    /**
+     * 没配任何访问凭据时提示怎么开通。
+     *
+     * 登录账号也算有凭据：以前只看 accessStore（API Key / 访问密码），
+     * 于是「用账号登录、不填访问密码」的人明明能正常聊天，
+     * 新建对话却一直显示「对话遇到了一些问题」。
+     */
+    if (!accessStore.isAuthorized() && !authStore.username) {
       copiedHello.content = Locale.Error.Unauthorized;
     }
     context.push(copiedHello);

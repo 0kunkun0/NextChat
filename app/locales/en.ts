@@ -840,7 +840,8 @@ const en: LocaleType = {
           Default: {
             Title: "Fetch defaults from server",
             SubTitle:
-              "Fill the Upstash URL / token configured in the server .env. Requires the access code.",
+              "Fill the Upstash URL / token configured in the server .env (requires a signed-in account).",
+            LoginRequired: "Sign in to load the server sync config",
             Button: "Fetch",
             Loading: "Fetching",
             Success: "Server defaults applied",

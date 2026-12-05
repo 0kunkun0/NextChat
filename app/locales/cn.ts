@@ -811,7 +811,8 @@ const cn = {
           Default: {
             Title: "从服务器获取默认值",
             SubTitle:
-              "填充服务端 .env 里配置的 Upstash 地址 / 令牌，需要访问密码",
+              "填充服务端 .env 里配置的 Upstash 地址 / 令牌（需登录账号）",
+            LoginRequired: "需要登录账号才能获取服务端同步配置",
             Button: "获取",
             Loading: "获取中",
             Success: "已填充服务端默认配置",
