@@ -263,7 +263,7 @@ export const useAppConfig = createPersistStore(
   }),
   {
     name: StoreKey.Config,
-    version: 4.4,
+    version: 4.5,
 
     merge(persistedState, currentState) {
       const state = persistedState as ChatConfig | undefined;
@@ -347,7 +347,7 @@ export const useAppConfig = createPersistStore(
       }
 
       /**
-       * 4.4：DeepSeek 网关只认 `deepseek-flash` / `deepseek-v4-pro`。
+       * 4.4：DeepSeek 现在只用 `deepseek-flash`（Pro 默认开思考且太贵）。
        *
        * 老配置里存的是 `deepseek-chat` / `deepseek-reasoner`，直接发出去会
        * 400 invalid_request_error。这里把默认模型和模型列表里的旧名字换掉
@@ -368,6 +368,33 @@ export const useAppConfig = createPersistStore(
             item && isLegacyDeepSeekModel(item.name)
               ? { ...item, name: normalizeDeepSeekModel(item.name) }
               : item,
+          );
+        }
+      }
+
+      /**
+       * 4.5：把 Pro 从模型列表里剔掉。
+       *
+       * 之前的 4.4 只是把老名字映射了一下，但那时 Pro 还算“受支持”，
+       * 会留在用户持久化的 models 列表里（选中就开思考模式、还贵）。
+       * 现在只保留 Flash：非 Flash 的 DeepSeek 条目直接删掉。
+       */
+      if (version < 4.5) {
+        const isDeepSeekProvider = (item: any) =>
+          item?.provider?.providerName === ServiceProvider.DeepSeek ||
+          item?.provider?.id === "deepseek";
+
+        if (state.modelConfig) {
+          state.modelConfig.model = normalizeDeepSeekModel(
+            state.modelConfig.model,
+          ) as any;
+        }
+
+        if (Array.isArray(state.models)) {
+          state.models = state.models.filter(
+            (item: any) =>
+              !isDeepSeekProvider(item) ||
+              normalizeDeepSeekModel(item.name) === item.name,
           );
         }
       }

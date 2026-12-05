@@ -93,7 +93,7 @@ async function request(req: NextRequest) {
   /**
    * JSON 请求统一处理：
    *   1. 模型名兼容 —— 老配置里的 `deepseek-chat` / `deepseek-reasoner`
-   *      映射成上游支持的名字（`deepseek-flash` / `deepseek-v4-pro`），
+   *      映射成上游支持的名字（现在是唯一的 `deepseek-flash`），
    *      否则网关直接 400 invalid_request_error；
    *   2. 有 customModels 白名单时，按**映射后**的名字判定。
    *

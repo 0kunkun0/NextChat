@@ -12,20 +12,28 @@
  * 真正发给上游的一定是受支持的名字。
  */
 
-/** 上游当前支持的模型 */
-export const DEEPSEEK_MODELS = ["deepseek-flash", "deepseek-v4-pro"];
+/**
+ * 上游当前支持的模型。
+ *
+ * 只保留 Flash（V4.1）：Pro（v4-pro）默认会开思考模式，又贵又慢，
+ * 这个部署不需要 —— 模型列表里也就别再出现它。
+ */
+export const DEEPSEEK_MODELS = ["deepseek-flash"];
 
-/** 默认模型（轻量、便宜的那个） */
+/** 默认（也是唯一）模型 */
 export const DEEPSEEK_DEFAULT_MODEL = "deepseek-flash";
 
-/** 推理/重型模型 */
-export const DEEPSEEK_PRO_MODEL = "deepseek-v4-pro";
-
-const LEGACY_REASONER = [
+/**
+ * 历史上会开思考模式的模型名。
+ *
+ * 现在一律映射到 Flash（默认不思考）：Pro 太贵，部署上不启用。
+ */
+const LEGACY_THINKING = [
   "deepseek-reasoner",
   "deepseek-r1",
   "deepseek-r1-0528",
   "deepseek-r1-lite",
+  "deepseek-v4-pro",
 ];
 
 /** 是不是 DeepSeek 的模型名（不管新旧） */
@@ -43,21 +51,17 @@ export function isLegacyDeepSeekModel(model?: string | null): boolean {
 /**
  * 把（可能过时的）模型名映射成上游支持的名字。
  *
- * - `deepseek-reasoner` / `deepseek-r1*` → `deepseek-v4-pro`
- * - 其它 `deepseek-*`（chat / coder / v3 …）→ `deepseek-flash`
- * - 非 DeepSeek 的模型名原样返回（不能误伤别的 provider）
+ * 统一映射到 `deepseek-flash`：
+ *   - 思考类模型（`deepseek-reasoner` / `deepseek-r1*` / `deepseek-v4-pro`）
+ *     一律降级 —— Pro 默认开思考，太烧钱，部署上不启用；
+ *   - 其它 `deepseek-*`（chat / coder / v3 …）同样是 Flash；
+ *   - 非 DeepSeek 的模型名原样返回（不能误伤别的 provider）。
  */
 export function normalizeDeepSeekModel(model?: string | null): string {
   const name = (model ?? "").trim();
   if (!name) return DEEPSEEK_DEFAULT_MODEL;
-  if (DEEPSEEK_MODELS.includes(name.toLowerCase())) {
-    return name.toLowerCase();
-  }
   if (!isDeepSeekModel(name)) return name;
 
-  const lower = name.toLowerCase();
-  if (LEGACY_REASONER.some((legacy) => lower.startsWith(legacy))) {
-    return DEEPSEEK_PRO_MODEL;
-  }
+  // 不管新旧，DeepSeek 的模型都收敛到 Flash（不思考）
   return DEEPSEEK_DEFAULT_MODEL;
 }
