@@ -26,10 +26,12 @@ import urllib.request
 from pathlib import Path
 
 try:  # Windows 上尽量用 UTF-8 输出，避免中文乱码
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    # 用 getattr 防止 Pylance 乱报错
+    getattr(sys.stdout, "reconfigure", lambda **kwargs: None)(encoding="utf-8")
+    getattr(sys.stderr, "reconfigure", lambda **kwargs: None)(encoding="utf-8")
 except Exception:  # pragma: no cover
     pass
+
 
 EXEC_PATH = "/api/console/exec"
 TIMEOUT = 30
@@ -55,7 +57,7 @@ HELP = """可用命令（* 需要管理员）：
   * list user                       列出用户
   * list user status                列出所有用户的登录时间与 IP
   * get user <user>                 查看单个用户
-  * set realtime save <分钟>       清理实时聊天 X 分钟前的消息/附件（1~999999）
+  * set realtime save <分钟>        清理实时聊天 X 分钟前的消息/附件（1~999999）
   * set user level <user> <1|2|3>   设置账号级别
   * set user limit <user> <limit>   修改额度
   * set user password <user> <pwd>  修改密码
