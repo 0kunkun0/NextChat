@@ -1337,15 +1337,30 @@ pre {
   font-size: 11px;
   line-height: 1.4;
   letter-spacing: 0.02em;
-  /* 亮色主题：纯黑；暗色主题：纯白（见下面的 .dark 覆盖） */
+  /*
+   * 亮色主题：纯黑；暗色主题：纯白。
+   *
+   * 三种主题都要覆盖到：
+   *   1. 显式 light → body.light（下面的默认色就是黑，够用）
+   *   2. 显式 dark  → body.dark
+   *   3. auto        → body 上没有类，靠 prefers-color-scheme
+   * 以前只写了 .dark，auto + 深色系统就成了黑字黑底（看不见）。
+   */
   color: #000;
   opacity: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.dark .top-clock {
+body.dark .top-clock {
   color: #fff;
+}
+
+/* auto 模式：没有 light/dark 类，跟随系统 */
+@media (prefers-color-scheme: dark) {
+  body:not(.light) .top-clock {
+    color: #fff;
+  }
 }
 
 @media (max-width: 600px) {
