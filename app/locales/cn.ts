@@ -548,6 +548,9 @@ const cn = {
         `清空知识库会影响 ${count} 个对话（${topics}）的引用，清空后会一并清掉这些引用。继续？`,
       CleanedReferences: (count: number) =>
         `已清掉 ${count} 个对话里失效的知识库引用`,
+      Download: "下载",
+      DownloadFailed: "下载失败：找不到这份文档的内容",
+      Downloaded: (name: string) => `已下载 ${name}`,
       LocalOnly: "推荐使用 Markdown 文件导入",
     },
     DeepseekImport: {

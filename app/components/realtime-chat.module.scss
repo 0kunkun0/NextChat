@@ -7,6 +7,13 @@
   background: var(--white);
 }
 
+/* 输入框 / 按钮继承外层字体：浏览器默认给 textarea 用等宽字体，很难看 */
+.realtime input,
+.realtime textarea,
+.realtime button {
+  font-family: inherit;
+}
+
 .page {
   height: 100%;
   min-height: 0;

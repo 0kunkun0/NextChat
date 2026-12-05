@@ -13,6 +13,7 @@ import { List, ListItem, showConfirm, showToast } from "./ui-lib";
 import AddIcon from "../icons/add.svg";
 import DeleteIcon from "../icons/delete.svg";
 import UploadIcon from "../icons/upload.svg";
+import DownloadIcon from "../icons/download.svg";
 
 /**
  * 知识库管理（弹窗内容）：导入 Markdown、查看统计、删除文档。
@@ -153,11 +154,19 @@ export function KnowledgeSettingsSection() {
           title={doc.name}
           subTitle={Locale.Settings.Knowledge.DocInfo(doc.chunks, doc.chars)}
         >
-          <IconButton
-            icon={<DeleteIcon />}
-            text={Locale.Settings.Knowledge.Remove}
-            onClick={() => void handleRemoveDoc(doc.id, doc.name)}
-          />
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {/* 下载原始 Markdown：以前只能导出全部数据才能看到原文 */}
+            <IconButton
+              icon={<DownloadIcon />}
+              text={Locale.Settings.Knowledge.Download}
+              onClick={() => void store.downloadDoc(doc.id, doc.name)}
+            />
+            <IconButton
+              icon={<DeleteIcon />}
+              text={Locale.Settings.Knowledge.Remove}
+              onClick={() => void handleRemoveDoc(doc.id, doc.name)}
+            />
+          </div>
         </ListItem>
       ))}
 

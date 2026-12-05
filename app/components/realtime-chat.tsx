@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 
 import Locale from "../locales";
+import { useAppConfig } from "../store";
 import { useAuthStore } from "../store/auth";
 import { useRealtimeChatStore } from "../store/realtime";
 import { IconButton } from "./button";
@@ -86,6 +87,9 @@ export function RealtimeChat(
   } = {},
 ) {
   const auth = useAuthStore();
+  // 跟随设置页里配置的聊天字体（和 LLM 消息保持一致）
+  const appConfig = useAppConfig();
+  const chatFontFamily = appConfig.fontFamily || undefined;
   const isMobile = useMobileScreen();
   const navigate = useNavigate();
 
@@ -353,7 +357,7 @@ export function RealtimeChat(
   );
 
   return (
-    <div className={styles["realtime"]}>
+    <div className={styles["realtime"]} style={{ fontFamily: chatFontFamily }}>
       <div className={styles["realtime-header"]}>
         <IconButton
           className={styles["realtime-back"]}
@@ -402,7 +406,10 @@ export function RealtimeChat(
                 {announcement.author} · {Locale.Realtime.Announcement}
               </div>
               <div className={styles["realtime-bubble"]}>
-                <Markdown content={announcement.content} />
+                <Markdown
+                  content={announcement.content}
+                  fontFamily={chatFontFamily}
+                />
               </div>
               <div className={styles["realtime-time"]}>
                 {formatTime(announcement.createdAt)}
@@ -453,7 +460,10 @@ export function RealtimeChat(
                   ) : null}
 
                   {message.content ? (
-                    <Markdown content={message.content} />
+                    <Markdown
+                      content={message.content}
+                      fontFamily={chatFontFamily}
+                    />
                   ) : null}
 
                   {message.files?.length ? (

@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import {
   clearKnowledge,
+  getDocContent,
   importDoc,
   listDocs,
   loadAllChunks,
@@ -20,6 +21,7 @@ import {
 } from "../utils/knowledge/retrieval";
 import { tokenizeQuery } from "../utils/knowledge/tokenize";
 import { showToast } from "../components/ui-lib";
+import { downloadAs } from "../utils";
 import Locale from "../locales";
 
 /**
@@ -45,6 +47,8 @@ type KnowledgeState = {
   importFiles: (files: File[]) => Promise<{ imported: number; chunks: number }>;
   remove: (id: string) => Promise<void>;
   clear: () => Promise<void>;
+  /** 下载某份文档的原始 Markdown */
+  downloadDoc: (id: string, name: string) => Promise<void>;
   /** 检索并返回注入文本与命中详情 */
   retrieve: (
     query: string,
@@ -176,6 +180,23 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
     await removeDoc(id);
     set({ indexSignature: "" });
     await get().refresh();
+  },
+
+  async downloadDoc(id, name) {
+    const content = await getDocContent(id);
+    if (!content) {
+      showToast(Locale.Settings.Knowledge.DownloadFailed);
+      return;
+    }
+
+    // 文件名保留原样；没有扩展名就补 .md
+    const filename = /\.[a-z0-9]+$/i.test(name) ? name : `${name}.md`;
+    try {
+      await downloadAs(content, filename);
+    } catch (e) {
+      console.warn("[Knowledge] download failed", e);
+      showToast(Locale.Settings.Knowledge.DownloadFailed);
+    }
   },
 
   async clear() {

@@ -564,6 +564,9 @@ const en: LocaleType = {
         `Clearing the knowledge base affects ${count} conversation(s) (${topics}); their references will be cleared too. Continue?`,
       CleanedReferences: (count: number) =>
         `Cleared stale knowledge references in ${count} conversation(s)`,
+      Download: "Download",
+      DownloadFailed: "Download failed: document content not found",
+      Downloaded: (name: string) => `Downloaded ${name}`,
       LocalOnly: "The knowledge base stays on this device and is not synced",
     },
     DeepseekImport: {

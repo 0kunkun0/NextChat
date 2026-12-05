@@ -40,7 +40,17 @@ export type DocMeta = {
   importedAt: number;
 };
 
-type DocRecord = { doc: DocMeta; chunks: KnowledgeChunk[] };
+type DocRecord = {
+  doc: DocMeta;
+  chunks: KnowledgeChunk[];
+  /**
+   * 原始 Markdown（导入时保存一份）。
+   *
+   * 以前只存切片，想导出只能把切片拼起来（切片之间的空行会丢）。
+   * 老数据没有这个字段，`getDocContent` 会退回「拼切片」。
+   */
+  text?: string;
+};
 
 /** 简单稳定的字符串哈希（用于文件去重） */
 export function hashText(text: string): string {
@@ -65,6 +75,28 @@ export async function listDocs(): Promise<DocMeta[]> {
     docs: [],
   };
   return record.docs ?? [];
+}
+
+/**
+ * 取回文档的原始内容（用于「下载知识库文件」）。
+ *
+ * 新导入的文档直接返回保存的原文；老数据没有原文时，把切片按行号拼起来 ——
+ * 内容完整，只是切片之间可能少一两个空行。
+ */
+export async function getDocContent(id: string): Promise<string | null> {
+  const record = await get<DocRecord>(docKey(id), db());
+  if (!record) return null;
+
+  if (typeof record.text === "string" && record.text.length > 0) {
+    return record.text;
+  }
+
+  const chunks = [...(record.chunks ?? [])].sort(
+    (a, b) => a.startLine - b.startLine,
+  );
+  if (chunks.length === 0) return null;
+
+  return chunks.map((chunk) => chunk.text).join("\n\n");
 }
 
 /** 读取所有分块（检索前调用） */
@@ -113,7 +145,11 @@ export async function importDoc(
     importedAt: Date.now(),
   };
 
-  await set(docKey(id), { doc, chunks } satisfies DocRecord, db());
+  await set(
+    docKey(id),
+    { doc, chunks, text: content } satisfies DocRecord,
+    db(),
+  );
 
   const docs = await listDocs();
   const next = docs.filter((item) => item.id !== id);
