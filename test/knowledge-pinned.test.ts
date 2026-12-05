@@ -98,3 +98,36 @@ describe("previewOf（选择弹窗里的正文预览）", () => {
     expect(previewOf(chunks[0])).toBe("# 空节");
   });
 });
+
+describe("选中超过 500 节（知识库变大以后）", () => {
+  const makeMany = (count: number): KnowledgeChunk[] =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `doc-1-${index}`,
+      docId: "doc-1",
+      docName: "big.md",
+      headingPath: `章节 ${index}`,
+      level: 1,
+      heading: `章节 ${index}`,
+      text: `第 ${index} 节正文`,
+      chars: 10,
+      codeChars: 0,
+      codeBlocks: 0,
+      estTokens: 5,
+      startLine: index,
+      endLine: index,
+    })) as KnowledgeChunk[];
+
+  test("800 节全部能注入（不再被 500 截断），只受 token 预算限制", () => {
+    const chunks = makeMany(800);
+    const hits = pinnedHits(chunks, { budgetTokens: 150_000 });
+
+    expect(hits).toHaveLength(800);
+  });
+
+  test("预算不够时按顺序截断，而不是按条数截断", () => {
+    const chunks = makeMany(800);
+    // 每节 5 token，预算 100 → 20 节
+    const hits = pinnedHits(chunks, { budgetTokens: 100 });
+    expect(hits.length).toBe(20);
+  });
+});

@@ -166,7 +166,15 @@ export function KnowledgeSectionPicker(props: PickerProps) {
             <button
               type="button"
               onClick={() =>
-                setSelected(new Set(filtered.slice(0, 500).map((s) => s.id)))
+                /**
+                 * 全选当前筛选结果。
+                 *
+                 * 以前这里写死 `slice(0, 500)`：知识库大了以后最多只能选 500 节，
+                 * 再多就"装不下"了（而且按钮上显示的数字和实际选中数对不上）。
+                 * 注入时还有 token 预算兜底（PINNED_BUDGET_TOKENS），不会真的把
+                 * 整库塞进上下文，所以这里不再限制条数。
+                 */
+                setSelected(new Set(filtered.map((s) => s.id)))
               }
               className="knowledge-picker-link"
             >
