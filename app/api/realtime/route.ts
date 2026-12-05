@@ -7,6 +7,7 @@ import {
   parseRealtimeMessage,
   realtimeFileKey,
   redisCommand,
+  redisPipeline,
   REALTIME_LIST_KEY,
   REALTIME_MAX_MESSAGES,
   resolveRealtimeUser,
@@ -112,17 +113,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: built.error }, { status });
     }
 
-    await redisCommand([
-      "LPUSH",
-      REALTIME_LIST_KEY,
-      JSON.stringify(built.message),
-    ]);
-    // 只留最近 200 条（避免无限增长）
-    await redisCommand([
-      "LTRIM",
-      REALTIME_LIST_KEY,
-      0,
-      REALTIME_MAX_MESSAGES - 1,
+    // LPUSH + LTRIM 合成一次往返（只留最近 200 条）
+    await redisPipeline([
+      ["LPUSH", REALTIME_LIST_KEY, JSON.stringify(built.message)],
+      ["LTRIM", REALTIME_LIST_KEY, 0, REALTIME_MAX_MESSAGES - 1],
     ]);
 
     return NextResponse.json({ ok: true, message: built.message });

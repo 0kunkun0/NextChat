@@ -46,6 +46,30 @@ export type RealtimeMessage = {
 export type RealtimeAuth = { username: string };
 
 /**
+ * 用户库的短缓存。
+ *
+ * 实时聊天每发一条就要确认「这个账号还在吗」，而读一次用户库是整库 GET。
+ * 缓存 15 秒：既能挡住被删/被禁用的账号（最多延迟 15s），
+ * 又不会让连发几条消息时反复走网络。
+ */
+let userDbCache: {
+  at: number;
+  users: Record<string, { username: string; disabled?: boolean }>;
+} | null = null;
+const USER_DB_CACHE_MS = 15_000;
+
+async function readUsersCached() {
+  const now = Date.now();
+  if (userDbCache && now - userDbCache.at < USER_DB_CACHE_MS) {
+    return userDbCache.users;
+  }
+
+  const db = await readUsersDb();
+  userDbCache = { at: now, users: db.users };
+  return db.users;
+}
+
+/**
  * 校验登录态。实时聊天必须登录账号才能用（用户要求）。
  * 返回 null 表示未登录。
  */
@@ -58,8 +82,8 @@ export async function resolveRealtimeUser(
   if (!session?.u) return null;
 
   try {
-    const db = await readUsersDb();
-    const user = db.users[session.u];
+    const users = await readUsersCached();
+    const user = users[session.u];
     if (!user || user.disabled) return null;
     return { username: user.username };
   } catch (e) {
@@ -217,6 +241,35 @@ export async function redisCommand(args: (string | number)[]): Promise<any> {
   return body?.result ?? null;
 }
 
+/**
+ * 一次请求跑多条命令（Upstash REST 的 /pipeline）。
+ *
+ * 发消息时「LPUSH + LTRIM」以前是两次串行往返 —— 弱网下多出来的那一次
+ * 就够用户感觉"点了半天才发出去"。合并成一次能砍掉一半延迟。
+ */
+export async function redisPipeline(
+  commands: (string | number)[][],
+): Promise<any[]> {
+  if (commands.length === 0) return [];
+
+  const config = usersDbConfig();
+  if (!config) throw new Error("UPSTASH_NOT_CONFIGURED");
+
+  const res = await fetch(`${config.url}/pipeline`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(commands),
+    cache: "no-store",
+  });
+
+  if (!res.ok) throw new Error(`UPSTASH_PIPELINE_${res.status}`);
+  const body = (await res.json().catch(() => null)) as any;
+  return Array.isArray(body) ? body : [];
+}
+
 /** 清理参数：只能 1 ~ 999999 分钟 */
 export const MIN_CLEANUP_MINUTES = 1;
 export const MAX_CLEANUP_MINUTES = 999999;
@@ -311,12 +364,10 @@ export async function listRealtimeMessages(
 export async function appendRealtimeMessage(
   message: RealtimeMessage,
 ): Promise<RealtimeMessage> {
-  await redisCommand(["LPUSH", REALTIME_LIST_KEY, JSON.stringify(message)]);
-  await redisCommand([
-    "LTRIM",
-    REALTIME_LIST_KEY,
-    0,
-    REALTIME_MAX_MESSAGES - 1,
+  // LPUSH + 截断合并成一次往返
+  await redisPipeline([
+    ["LPUSH", REALTIME_LIST_KEY, JSON.stringify(message)],
+    ["LTRIM", REALTIME_LIST_KEY, 0, REALTIME_MAX_MESSAGES - 1],
   ]);
   return message;
 }

@@ -298,7 +298,36 @@ export function RealtimeChat(
     if (!content && images.length === 0 && files.length === 0) return;
     if (sending) return;
 
+    /**
+     * 乐观发送：先把气泡画出来，再等服务端确认。
+     *
+     * 以前是「等 POST 回来才显示」—— 一次请求要过公网到 Railway 再到 Upstash，
+     * 慢的时候要好几秒，看起来就像卡住了。现在本地先加一条 pending 消息，
+     * 成功后用服务端返回的那条替换（拿到真实 id / 附件 id），失败再移除。
+     */
+    const tempId = `local-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+    const optimistic: RealtimeMessage & { pending?: boolean } = {
+      id: tempId,
+      author: auth.username ?? "",
+      content,
+      images,
+      createdAt: Date.now(),
+      pending: true,
+    };
+
+    const draft = { content, images: [...images], files: [...files] };
+    setMessages((prev) => [...prev, optimistic]);
+    setText("");
+    setImages([]);
+    setFiles([]);
+    stickToBottomRef.current = true;
     setSending(true);
+
+    const removeOptimistic = () =>
+      setMessages((prev) => prev.filter((item) => item.id !== tempId));
+
     try {
       const fileAttachments: Array<{
         name: string;
@@ -307,7 +336,7 @@ export function RealtimeChat(
         data: string;
       }> = [];
 
-      for (const file of files) {
+      for (const file of draft.files) {
         if (file.size > 1.5 * 1024 * 1024) {
           showToast(Locale.Realtime.FileTooLarge(file.name));
           continue;
@@ -323,28 +352,36 @@ export function RealtimeChat(
       const res = await fetch("/api/realtime", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content, images, fileAttachments }),
+        body: JSON.stringify({
+          content: draft.content,
+          images: draft.images,
+          fileAttachments,
+        }),
       });
 
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         showToast(data?.error ?? `HTTP ${res.status}`);
+        removeOptimistic();
+        // 把用户写的内容还回去，别让一段话白白消失
+        setText((current) => (current ? current : draft.content));
         return;
       }
 
       const data = await res.json().catch(() => null);
       if (data?.message) {
         setMessages((prev) =>
-          [...prev, data.message].sort((a, b) => a.createdAt - b.createdAt),
+          [...prev.filter((item) => item.id !== tempId), data.message].sort(
+            (a, b) => a.createdAt - b.createdAt,
+          ),
         );
+      } else {
+        removeOptimistic();
       }
-
-      setText("");
-      setImages([]);
-      setFiles([]);
-      stickToBottomRef.current = true;
     } catch (e) {
       showToast((e as Error).message);
+      removeOptimistic();
+      setText((current) => (current ? current : draft.content));
     } finally {
       setSending(false);
     }
@@ -445,11 +482,14 @@ export function RealtimeChat(
                 </div>
 
                 <div
-                  className={
+                  className={clsx(
                     mine
                       ? styles["realtime-bubble-mine"]
-                      : styles["realtime-bubble"]
-                  }
+                      : styles["realtime-bubble"],
+                    // 还没收到服务端确认的消息：淡一点，避免“以为发出去了”
+                    (message as RealtimeMessage & { pending?: boolean })
+                      .pending && styles["realtime-sending"],
+                  )}
                 >
                   {message.images?.length ? (
                     <div className={styles["realtime-images"]}>

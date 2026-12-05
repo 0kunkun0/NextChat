@@ -201,6 +201,11 @@
   overflow-wrap: anywhere;
 }
 
+/* 乐观发送中：气泡淡一点，等服务端确认 */
+.realtime-sending {
+  opacity: 0.55;
+}
+
 /* 气泡操作：只有复制 / 查看原始内容，平时淡一点，悬停才明显 */
 .realtime-actions {
   display: flex;
