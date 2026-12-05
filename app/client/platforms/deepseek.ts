@@ -1,6 +1,7 @@
 "use client";
 // azure and openai, using same models. so using same LLMApi.
 import { preProcessImageContent } from "@/app/utils/chat";
+import { normalizeDeepSeekModel } from "@/app/utils/deepseek-model";
 import { normalizeTokenUsage } from "@/app/utils/token-usage";
 import { ApiPath, DEEPSEEK_BASE_URL, DeepSeek } from "@/app/constant";
 import {
@@ -134,7 +135,8 @@ export class DeepSeekApi implements LLMApi {
        * 只能在 stream: true 时传，否则 API 直接 400。
        */
       ...(shouldStreamEarly ? { stream_options: { include_usage: true } } : {}),
-      model: modelConfig.model,
+      // 老配置里的 deepseek-chat / deepseek-reasoner 要映射成上游支持的名字，否则直接 400
+      model: normalizeDeepSeekModel(modelConfig.model),
       temperature: modelConfig.temperature,
       presence_penalty: modelConfig.presence_penalty,
       frequency_penalty: modelConfig.frequency_penalty,

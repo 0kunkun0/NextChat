@@ -1,5 +1,6 @@
 import { DEFAULT_MODELS, ServiceProvider } from "../constant";
 import { LLMModel } from "../client/api";
+import { isDeepSeekModel } from "./deepseek-model";
 
 const CustomSeq = {
   val: -1000, //To ensure the custom model located at front, start from -1000, refer to constant.ts
@@ -82,7 +83,19 @@ export function resolveProviderName(
 export function inferProviderName(
   modelName: string,
 ): ServiceProvider | undefined {
-  const entry = DEFAULT_MODELS.find((model) => model.name === modelName);
+  const name = (modelName ?? "").trim();
+  if (!name) return undefined;
+
+  /**
+   * `deepseek-*` 优先算 DeepSeek。
+   *
+   * 模型列表会随上游改名（deepseek-chat → deepseek-flash / deepseek-v4-pro），
+   * 老会话里存的还是旧名字；不少聚合 provider（如 302.AI）的名字列表里也有
+   * `deepseek-chat`，先查列表会把它认成别家，请求就发错地方了。
+   */
+  if (isDeepSeekModel(name)) return ServiceProvider.DeepSeek;
+
+  const entry = DEFAULT_MODELS.find((model) => model.name === name);
   return (entry?.provider?.providerName as ServiceProvider) ?? undefined;
 }
 

@@ -16,6 +16,10 @@ import {
   ServiceProvider,
 } from "../constant";
 import { createPersistStore } from "../utils/store";
+import {
+  isLegacyDeepSeekModel,
+  normalizeDeepSeekModel,
+} from "../utils/deepseek-model";
 import type { Voice } from "rt-client";
 
 export type ModelType = (typeof DEFAULT_MODELS)[number]["name"];
@@ -128,7 +132,7 @@ export const DEFAULT_CONFIG = {
   models: DEFAULT_MODELS as any as LLMModel[],
 
   modelConfig: {
-    model: "deepseek-chat" as ModelType,
+    model: "deepseek-flash" as ModelType,
     providerName: "DeepSeek" as ServiceProvider,
     temperature: 0.9,
     top_p: 1,
@@ -259,7 +263,7 @@ export const useAppConfig = createPersistStore(
   }),
   {
     name: StoreKey.Config,
-    version: 4.3,
+    version: 4.4,
 
     merge(persistedState, currentState) {
       const state = persistedState as ChatConfig | undefined;
@@ -338,6 +342,32 @@ export const useAppConfig = createPersistStore(
             before,
             "->",
             state.models.length,
+          );
+        }
+      }
+
+      /**
+       * 4.4：DeepSeek 网关只认 `deepseek-flash` / `deepseek-v4-pro`。
+       *
+       * 老配置里存的是 `deepseek-chat` / `deepseek-reasoner`，直接发出去会
+       * 400 invalid_request_error。这里把默认模型和模型列表里的旧名字换掉
+       * （请求层还有一层兜底映射，见 utils/deepseek-model）。
+       */
+      if (version < 4.4) {
+        const remap = (name?: string) =>
+          name && isLegacyDeepSeekModel(name)
+            ? normalizeDeepSeekModel(name)
+            : name;
+
+        if (state.modelConfig) {
+          state.modelConfig.model = remap(state.modelConfig.model) as any;
+        }
+
+        if (Array.isArray(state.models)) {
+          state.models = state.models.map((item: any) =>
+            item && isLegacyDeepSeekModel(item.name)
+              ? { ...item, name: normalizeDeepSeekModel(item.name) }
+              : item,
           );
         }
       }

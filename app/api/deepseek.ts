@@ -9,6 +9,7 @@ import { prettyObject } from "@/app/utils/format";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/app/api/auth";
 import { isModelNotavailableInServer } from "@/app/utils/model";
+import { normalizeDeepSeekModel } from "@/app/utils/deepseek-model";
 
 const serverConfig = getServerSideConfig();
 
@@ -89,27 +90,50 @@ async function request(req: NextRequest) {
     signal: controller.signal,
   };
 
-  // #1815 try to refuse some request to some models
-  // 只有 JSON 请求才做模型白名单检查（multipart 上传要原样转发，不能读 body）
-  if (serverConfig.customModels && req.body && isJson) {
+  /**
+   * JSON 请求统一处理：
+   *   1. 模型名兼容 —— 老配置里的 `deepseek-chat` / `deepseek-reasoner`
+   *      映射成上游支持的名字（`deepseek-flash` / `deepseek-v4-pro`），
+   *      否则网关直接 400 invalid_request_error；
+   *   2. 有 customModels 白名单时，按**映射后**的名字判定。
+   *
+   * multipart 上传（Files API）不能读 body，原样转发。
+   */
+  if (req.body && isJson) {
     try {
       const clonedBody = await req.text();
-      fetchOptions.body = clonedBody;
+      let bodyText = clonedBody;
+      let bodyModel: string | undefined;
 
       const jsonBody = JSON.parse(clonedBody) as { model?: string };
+      bodyModel = jsonBody?.model;
 
-      // not undefined and is false
+      if (bodyModel) {
+        const normalized = normalizeDeepSeekModel(bodyModel);
+        if (normalized !== bodyModel) {
+          console.log(`[DeepSeek] model remap ${bodyModel} -> ${normalized}`);
+          jsonBody.model = normalized;
+          bodyModel = normalized;
+          bodyText = JSON.stringify(jsonBody);
+        }
+      }
+
+      fetchOptions.body = bodyText;
+
+      // #1815 try to refuse some request to some models
       if (
+        serverConfig.customModels &&
+        bodyModel &&
         isModelNotavailableInServer(
           serverConfig.customModels,
-          jsonBody?.model as string,
+          bodyModel,
           ServiceProvider.DeepSeek as string,
         )
       ) {
         return NextResponse.json(
           {
             error: true,
-            message: `you are not allowed to use ${jsonBody?.model} model`,
+            message: `you are not allowed to use ${bodyModel} model`,
           },
           {
             status: 403,
