@@ -9,7 +9,10 @@ import { prettyObject } from "@/app/utils/format";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/app/api/auth";
 import { isModelNotavailableInServer } from "@/app/utils/model";
-import { normalizeDeepSeekModel } from "@/app/utils/deepseek-model";
+import {
+  normalizeDeepSeekModel,
+  withThinkingDisabled,
+} from "@/app/utils/deepseek-model";
 
 const serverConfig = getServerSideConfig();
 
@@ -108,15 +111,33 @@ async function request(req: NextRequest) {
       const jsonBody = JSON.parse(clonedBody) as { model?: string };
       bodyModel = jsonBody?.model;
 
+      let touched = false;
+
       if (bodyModel) {
         const normalized = normalizeDeepSeekModel(bodyModel);
         if (normalized !== bodyModel) {
           console.log(`[DeepSeek] model remap ${bodyModel} -> ${normalized}`);
           jsonBody.model = normalized;
           bodyModel = normalized;
-          bodyText = JSON.stringify(jsonBody);
+          touched = true;
         }
       }
+
+      /**
+       * 兜底关闭思考模式（DeepSeek 默认开启，effort=high）。
+       * 客户端已经会传 thinking，这里只给没传的请求补上，
+       * 确保任何调用方都不会意外触发一长串推理。
+       */
+      const isBetaPath = req.nextUrl.pathname.includes("/beta/");
+      if (!isBetaPath) {
+        const withThinking = withThinkingDisabled(jsonBody as any);
+        if (withThinking.changed) {
+          Object.assign(jsonBody, withThinking.body);
+          touched = true;
+        }
+      }
+
+      if (touched) bodyText = JSON.stringify(jsonBody);
 
       fetchOptions.body = bodyText;
 

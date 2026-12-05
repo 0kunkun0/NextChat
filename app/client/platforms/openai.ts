@@ -67,6 +67,11 @@ export interface RequestPayload {
   top_p: number;
   max_tokens?: number;
   max_completion_tokens?: number;
+  /**
+   * DeepSeek 的思考模式开关（OpenAI 格式）。
+   * 官方默认是开启的（effort 默认 high），所以要显式传 disabled 才不思考。
+   */
+  thinking?: { type?: "enabled" | "disabled" };
 }
 
 export interface DalleRequestPayload {

@@ -6,6 +6,7 @@ import {
   isDeepSeekModel,
   isLegacyDeepSeekModel,
   normalizeDeepSeekModel,
+  withThinkingDisabled,
 } from "../app/utils/deepseek-model";
 
 describe("DeepSeek 模型名兼容", () => {
@@ -98,5 +99,32 @@ describe("CUSTOM_MODELS / DEFAULT_MODEL 兼容旧名字", () => {
         "OpenAI",
       ),
     ).toBe(true);
+  });
+});
+
+describe("withThinkingDisabled（思考模式默认关闭）", () => {
+  test("没传 thinking 时补上 disabled", () => {
+    const { body, changed } = withThinkingDisabled({
+      model: "deepseek-flash",
+      messages: [],
+    });
+    expect(changed).toBe(true);
+    expect((body as any).thinking).toEqual({ type: "disabled" });
+    // 不修改入参
+    expect((body as any).thinking).toBeDefined();
+  });
+
+  test("调用方自己要开思考就尊重它", () => {
+    const { body, changed } = withThinkingDisabled({
+      model: "deepseek-flash",
+      thinking: { type: "enabled" },
+    });
+    expect(changed).toBe(false);
+    expect((body as any).thinking).toEqual({ type: "enabled" });
+  });
+
+  test("空对象 / 非对象不炸", () => {
+    expect(withThinkingDisabled({} as any).changed).toBe(true);
+    expect(withThinkingDisabled(null as any).changed).toBe(false);
   });
 });

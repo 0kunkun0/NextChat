@@ -65,3 +65,20 @@ export function normalizeDeepSeekModel(model?: string | null): string {
   // 不管新旧，DeepSeek 的模型都收敛到 Flash（不思考）
   return DEEPSEEK_DEFAULT_MODEL;
 }
+
+/**
+ * 确保请求体里关掉了思考模式（DeepSeek 默认开启，effort=high）。
+ *
+ * - 调用方自己传了 `thinking` 就尊重它（想开就自己开）；
+ * - 没传就补一个 `{"type":"disabled"}`。
+ *
+ * 返回新的 body（不修改入参），第二个值表示有没有改过。
+ */
+export function withThinkingDisabled<T extends Record<string, any>>(
+  body: T,
+): { body: T; changed: boolean } {
+  if (!body || typeof body !== "object" || body.thinking !== undefined) {
+    return { body, changed: false };
+  }
+  return { body: { ...body, thinking: { type: "disabled" } }, changed: true };
+}

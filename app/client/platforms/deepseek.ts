@@ -145,6 +145,19 @@ export class DeepSeekApi implements LLMApi {
       // Please do not ask me why not send max_tokens, no reason, this param is just shit, I dont want to explain anymore.
     };
 
+    /**
+     * 显式关闭思考模式。
+     *
+     * DeepSeek 官方文档：思考模式**默认开启**（effort 默认 high），
+     * 参数是 `thinking: {"type": "enabled" | "disabled"}`。
+     * 不传的话 deepseek-flash 也会先输出一大段思维链，又慢又贵。
+     *
+     * 前缀补全走 beta 接口，为避免未知参数报错就不带了。
+     */
+    if (!isPrefix) {
+      requestPayload.thinking = { type: "disabled" };
+    }
+
     console.log("[Request] openai payload: ", requestPayload);
 
     const shouldStream = !!options.config.stream;
