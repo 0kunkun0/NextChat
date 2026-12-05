@@ -43,6 +43,8 @@ describe("/api/sync/upstash", () => {
       endpoint: "https://example.upstash.io", // 末尾斜杠应该被去掉
       username: "",
       apiKey: "token-value",
+      // 未登录时没有账号级别
+      level: null,
     });
   });
 

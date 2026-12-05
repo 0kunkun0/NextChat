@@ -91,3 +91,17 @@ export function evaluateSyncAccess(input: {
       return { ok: true, backupName };
   }
 }
+
+/**
+ * 服务端默认 Upstash 配置里的「备份名」该给谁：
+ *   - 2 级账号：固定用账号名（不能被服务端的默认备份名覆盖）
+ *   - 其它账号 / 未登录：用服务端配置的默认备份名
+ */
+export function resolveDefaultBackupName(params: {
+  level: number | null;
+  account?: string | null;
+  serverDefault?: string | null;
+}): string {
+  if (params.level === 2 && params.account) return params.account;
+  return (params.serverDefault ?? "").trim();
+}

@@ -70,28 +70,74 @@ function pickQuota(data: any): Partial<QuotaInfo> {
 }
 
 /**
- * 登录后自动把账号保存的同步配置填进同步设置（只对 1 级账号）。
+ * 登录后自动准备云端同步配置：
  *
- * 数据存在服务端用户库的 `syncConfig` 里：换设备 / 清缓存后重新登录，
- * 不用再手抄 Upstash 地址、令牌和备份名。
+ *   1. 1 级账号：用账号保存的 Upstash 配置（换设备 / 清缓存后不用重填）；
+ *   2. 没保存过（或 2 级账号）：直接拉**服务端默认值**（URL + Token），
+ *      登录态就能拿，**不需要再填访问密码**；
+ *   3. 2 级账号的备份名固定为账号名，不会被服务端默认备份名覆盖；
+ *   4. 3 级账号什么都不填（只能用自己库）。
+ *
+ * 只在本地对应字段为空时写入，避免把用户手改的内容盖掉。
  */
 async function applyServerSyncConfig(): Promise<void> {
   try {
-    const res = await fetch("/api/sync/config", { cache: "no-store" });
-    if (!res.ok) return;
-
-    const data = await res.json().catch(() => null);
-    if (!data || data.level !== 1) return;
-    if (!data.endpoint && !data.token && !data.backupName) return;
-
     // 动态 import：避免 auth ←→ sync 两个 store 在模块初始化时互相依赖
     const { useSyncStore } = await import("./sync");
-    useSyncStore.getState().update((config) => {
-      if (data.endpoint) config.upstash.endpoint = data.endpoint;
-      if (data.token) config.upstash.apiKey = data.token;
-      if (data.backupName) config.upstash.username = data.backupName;
+    const store = useSyncStore.getState();
+
+    const res = await fetch("/api/sync/config", { cache: "no-store" });
+    const data = res.ok ? await res.json().catch(() => null) : null;
+    const level = Number(data?.level);
+    if (!Number.isFinite(level) || level < 1 || level > 3) return;
+
+    // 3 级：只能用自己库，不填任何服务端配置
+    if (level === 3) return;
+
+    // 1 级有保存过的配置：直接用它
+    if (level === 1 && (data.endpoint || data.token || data.backupName)) {
+      store.update((config) => {
+        if (data.endpoint) config.upstash.endpoint = data.endpoint;
+        if (data.token) config.upstash.apiKey = data.token;
+        if (data.backupName) config.upstash.username = data.backupName;
+      });
+      console.log("[Auth] applied saved sync config from server");
+      return;
+    }
+
+    /**
+     * 没有保存过配置（或 2 级账号）：拉服务端默认的 Upstash 地址 / 令牌。
+     * 这个接口现在允许「已登录账号」直接访问，不用再填访问密码。
+     */
+    const defaultsRes = await fetch("/api/sync/upstash", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
     });
-    console.log("[Auth] applied saved sync config from server");
+    if (!defaultsRes.ok) return;
+
+    const defaults = await defaultsRes.json().catch(() => null);
+    if (!defaults || defaults.error) return;
+
+    const accountName = data?.username as string | null;
+    const backupName =
+      level === 2 && accountName
+        ? accountName
+        : String(defaults.username ?? "");
+
+    store.update((config) => {
+      config.provider = "upstash" as typeof config.provider;
+      if (defaults.endpoint) {
+        config.upstash.endpoint = String(defaults.endpoint).replace(/\/+$/, "");
+      }
+      if (defaults.apiKey) config.upstash.apiKey = String(defaults.apiKey);
+      // 2 级：备份名锁定为账号名；1 级用服务端默认值（或已有值）
+      if (level === 2 && accountName) {
+        config.upstash.username = accountName;
+      } else if (backupName) {
+        config.upstash.username = backupName;
+      }
+    });
+    console.log("[Auth] applied server sync defaults");
   } catch (e) {
     console.warn("[Auth] failed to load sync config", e);
   }
@@ -114,8 +160,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         initialized: true,
       });
 
-      // 已在登录态（刷新页面 / 换设备）也要恢复同步配置
-      if (data?.username && data?.level === 1) {
+      // 已在登录态（刷新页面 / 换设备）也要恢复同步配置（1/2 级）
+      if (data?.username && (data?.level === 1 || data?.level === 2)) {
         void applyServerSyncConfig();
       }
     } catch (e) {
@@ -142,8 +188,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const data = await res.json().catch(() => null);
       set({ ...pickQuota(data), initialized: true });
 
-      // 登录后自动带出该账号保存的 Upstash 配置
-      if (data?.level === 1) {
+      // 登录后立刻带出 Upstash 配置（1/2 级，不需要访问密码）
+      if (data?.level === 1 || data?.level === 2) {
         await applyServerSyncConfig();
       }
       return { ok: true };

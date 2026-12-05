@@ -1,6 +1,7 @@
 import {
   evaluateSyncAccess,
   normalizeEndpoint,
+  resolveDefaultBackupName,
 } from "../app/utils/server/sync-access";
 
 /**
@@ -113,5 +114,40 @@ describe("evaluateSyncAccess", () => {
       serverUrl: "",
     });
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("resolveDefaultBackupName（2 级账号的备份名锁死）", () => {
+  test("2 级账号用账号名，忽略服务端默认备份名", () => {
+    expect(
+      resolveDefaultBackupName({
+        level: 2,
+        account: "alice",
+        serverDefault: "chat-next-web-store",
+      }),
+    ).toBe("alice");
+  });
+
+  test("1 级 / 未登录用服务端默认备份名", () => {
+    expect(
+      resolveDefaultBackupName({
+        level: 1,
+        account: "admin",
+        serverDefault: "chat-next-web-store",
+      }),
+    ).toBe("chat-next-web-store");
+
+    expect(
+      resolveDefaultBackupName({
+        level: null,
+        serverDefault: "  chat-next-web-store  ",
+      }),
+    ).toBe("chat-next-web-store");
+  });
+
+  test("服务端没配备份名时返回空串", () => {
+    expect(resolveDefaultBackupName({ level: 1, serverDefault: null })).toBe(
+      "",
+    );
   });
 });

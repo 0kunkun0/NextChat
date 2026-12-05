@@ -448,7 +448,14 @@ function SyncConfigModal(props: { onClose?: () => void }) {
           /\/+$/,
           "",
         );
-        if (data.username) {
+        /**
+         * 备份名：
+         *   - 2 级账号固定为账号名，不能被服务端默认备份名覆盖；
+         *   - 其它情况用服务端给的默认值（有的话）。
+         */
+        if (level === 2 && auth.username) {
+          config.upstash.username = auth.username;
+        } else if (data.username) {
           config.upstash.username = String(data.username);
         }
         config.upstash.apiKey = String(data.apiKey ?? "");
