@@ -527,3 +527,52 @@ describe("控制台：set user level 与 set realtime save", () => {
     }
   });
 });
+
+describe("控制台：时区命令", () => {
+  test("set timezone 设置 / get timezone 查看（管理员）", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    expect(db.tzOffsetMinutes).toBeDefined();
+
+    const set = await run("set timezone -01:00", db, ADMIN, deps);
+    expect(set.changed).toBe(true);
+    expect(db.tzOffsetMinutes).toBe(-60);
+    expect(set.lines.join("")).toContain("-01:00");
+
+    const get = await run("get timezone", db, null, deps);
+    expect(get.lines.join("")).toContain("-01:00");
+
+    const plus = await run("set timezone +05:30", db, ADMIN, deps);
+    expect(plus.lines.join("")).toContain("+05:30");
+    expect(db.tzOffsetMinutes).toBe(330);
+  });
+
+  test("非法时区 / 缺参数 / 权限", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+
+    expect(
+      (await run("set timezone abc", db, ADMIN, deps)).lines.join(""),
+    ).toContain("时区格式不对");
+    expect(
+      (await run("set timezone +15:00", db, ADMIN, deps)).lines.join(""),
+    ).toContain("时区格式不对");
+    expect(
+      (await run("set timezone +08:60", db, ADMIN, deps)).lines.join(""),
+    ).toContain("时区格式不对");
+    expect(
+      (await run("set timezone", db, ADMIN, deps)).lines.join(""),
+    ).toContain("用法：set timezone");
+
+    const denied = await run(
+      "set timezone +09:00",
+      db,
+      {
+        username: "alice",
+        role: "user",
+      },
+      deps,
+    );
+    expect(denied.lines.join("")).toContain("管理员权限");
+  });
+});

@@ -50,6 +50,7 @@ HELP = """可用命令（* 需要管理员）：
   logout                            退出登录
   get limit                         查看自己的每日额度
   get level                         查看自己的账号级别（1 最高 / 3 最低）
+  get timezone                      查看当前时区（每日额度重置用）
   get status                        查看自己的登录时间与 IP（最近 10 条）
   set password <pwd>                修改自己的密码
   save                              确认保存（修改会实时写库）

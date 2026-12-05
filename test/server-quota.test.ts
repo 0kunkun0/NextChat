@@ -9,6 +9,7 @@ import {
   msUntilReset,
   usageKeyFor,
 } from "../app/utils/server/quota";
+import { formatTzOffset, parseTzOffset } from "../app/utils/server/users-db";
 import {
   emptyDb,
   normalizeDb,
@@ -353,5 +354,64 @@ describe("用户库往返：登录记录与同步配置不能被 normalizeDb 丢
       backupName: "name",
       updatedAt: expect.any(Number),
     });
+  });
+});
+
+describe("时区（set timezone）", () => {
+  test("parseTzOffset 解析各种写法", () => {
+    expect(parseTzOffset("+08:00")).toBe(480);
+    expect(parseTzOffset("-01:00")).toBe(-60);
+    expect(parseTzOffset("+5:30")).toBe(330);
+    expect(parseTzOffset("+08")).toBe(480);
+    expect(parseTzOffset("-12:00")).toBe(-720);
+    expect(parseTzOffset("+14:00")).toBe(840);
+
+    // 非法
+    expect(parseTzOffset("08:00")).toBeNull(); // 必须带符号
+    expect(parseTzOffset("+15:00")).toBeNull();
+    expect(parseTzOffset("-13:00")).toBeNull();
+    expect(parseTzOffset("+08:60")).toBeNull();
+    expect(parseTzOffset("abc")).toBeNull();
+    expect(parseTzOffset("")).toBeNull();
+  });
+
+  test("formatTzOffset 补零", () => {
+    expect(formatTzOffset(480)).toBe("+08:00");
+    expect(formatTzOffset(-60)).toBe("-01:00");
+    expect(formatTzOffset(330)).toBe("+05:30");
+    expect(formatTzOffset(0)).toBe("+00:00");
+  });
+
+  test("自然日 / 重置时间跟随时区", () => {
+    // UTC 2026-03-04 20:00
+    const now = Date.parse("2026-03-04T20:00:00.000Z");
+    expect(dayKey(now, 480)).toBe("2026-03-05"); // UTC+8 → 次日 04:00
+    expect(dayKey(now, -60)).toBe("2026-03-04"); // UTC-1 → 19:00
+    expect(dayKey(now, 840)).toBe("2026-03-05"); // UTC+14 → 10:00 次日
+
+    // 距离「该时区零点」的时间
+    // UTC+8 下是次日 04:00 → 距离 03-06 零点还有 20h
+    expect(msUntilReset(now, 480)).toBe(20 * 3600 * 1000);
+    expect(msUntilReset(now, -60)).toBe(5 * 3600 * 1000);
+    expect(msUntilReset(now, 840)).toBe(14 * 3600 * 1000);
+  });
+
+  test("computeQuota 用库里的时区判定当天用量", () => {
+    const now = Date.parse("2026-03-04T20:00:00.000Z");
+    const db = emptyDb();
+    // UTC+8 下这一天是 03-05
+    db.tzOffsetMinutes = 480;
+    db.usage["ip:1.2.3.4"] = { day: "2026-03-05", tokens: 1000 };
+
+    expect(computeQuota(db, { ip: "1.2.3.4" }, now).blocked).toBe(true);
+    // 换成 UTC-1：这一天是 03-04，03-05 的记录不算今天
+    db.tzOffsetMinutes = -60;
+    expect(computeQuota(db, { ip: "1.2.3.4" }, now).used).toBe(0);
+  });
+
+  test("normalizeDb 保留时区，非法值回落到默认 +08:00", () => {
+    expect(normalizeDb({ tzOffsetMinutes: 330 }).tzOffsetMinutes).toBe(330);
+    expect(normalizeDb({ tzOffsetMinutes: 9999 }).tzOffsetMinutes).toBe(480);
+    expect(normalizeDb({}).tzOffsetMinutes).toBe(480);
   });
 });

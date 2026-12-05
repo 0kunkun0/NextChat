@@ -70,6 +70,11 @@ export type UsageRecord = {
 export type UsersDb = {
   version: 1;
   users: Record<string, UserRecord>;
+  /**
+   * 时区偏移（分钟），用于「自然日」的划分（每日额度重置）。
+   * 默认 +480 = UTC+8；控制台用 `set timezone +08:00` 修改。
+   */
+  tzOffsetMinutes?: number;
   /** key: `user:<username>` 或 `ip:<ip>` */
   usage: Record<string, UsageRecord>;
   updatedAt: number;
@@ -90,8 +95,56 @@ export function normalizeLevel(input: unknown): AccountLevel {
 /** 用户每日限额的合法上限（需求：-1 ~ 1e8） */
 export const MAX_DAILY_TOKEN_LIMIT = 100_000_000;
 
+/** 默认时区：UTC+8（分钟） */
+export const DEFAULT_TZ_OFFSET_MINUTES = 8 * 60;
+/** 允许的时区范围：UTC-12:00 ~ UTC+14:00 */
+export const MIN_TZ_OFFSET_MINUTES = -12 * 60;
+export const MAX_TZ_OFFSET_MINUTES = 14 * 60;
+
+/** 把任意输入收敛成合法的时区偏移（分钟），非法返回 null */
+export function normalizeTzOffset(input: unknown): number | null {
+  const value = Number(input);
+  if (!Number.isInteger(value)) return null;
+  if (value < MIN_TZ_OFFSET_MINUTES || value > MAX_TZ_OFFSET_MINUTES) {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * 解析 `+08:00` / `-01:00` / `+08` 这种偏移量 → 分钟。
+ * 非法返回 null。
+ */
+export function parseTzOffset(input: unknown): number | null {
+  const raw = String(input ?? "").trim();
+  const match = /^([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(raw);
+  if (!match) return null;
+
+  const sign = match[1] === "-" ? -1 : 1;
+  const hours = Number(match[2]);
+  const minutes = Number(match[3] ?? 0);
+  if (minutes > 59 || hours > 14) return null;
+
+  return normalizeTzOffset(sign * (hours * 60 + minutes));
+}
+
+/** 分钟 → `+08:00` */
+export function formatTzOffset(offsetMinutes: number): string {
+  const sign = offsetMinutes < 0 ? "-" : "+";
+  const abs = Math.abs(offsetMinutes);
+  const hours = String(Math.floor(abs / 60)).padStart(2, "0");
+  const minutes = String(abs % 60).padStart(2, "0");
+  return `${sign}${hours}:${minutes}`;
+}
+
 export function emptyDb(): UsersDb {
-  return { version: 1, users: {}, usage: {}, updatedAt: 0 };
+  return {
+    version: 1,
+    users: {},
+    usage: {},
+    updatedAt: 0,
+    tzOffsetMinutes: DEFAULT_TZ_OFFSET_MINUTES,
+  };
 }
 
 export function usersDbConfig(): { url: string; token: string } | null {
@@ -158,6 +211,9 @@ export function normalizeDb(input: unknown): UsersDb {
   const db = emptyDb();
   if (!input || typeof input !== "object") return db;
   const raw = input as any;
+
+  const tz = normalizeTzOffset(raw.tzOffsetMinutes);
+  db.tzOffsetMinutes = tz ?? DEFAULT_TZ_OFFSET_MINUTES;
 
   if (raw.users && typeof raw.users === "object") {
     for (const [key, value] of Object.entries<any>(raw.users)) {

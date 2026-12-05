@@ -1,4 +1,9 @@
-import { clampLimit, type UserRecord, type UsersDb } from "./users-db";
+import {
+  clampLimit,
+  DEFAULT_TZ_OFFSET_MINUTES,
+  type UserRecord,
+  type UsersDb,
+} from "./users-db";
 
 // 限额校验在 users-db 里，这里转出一次，调用方不用同时 import 两个模块
 export { clampLimit } from "./users-db";
@@ -19,17 +24,22 @@ export const ANON_DAILY_TOKENS_DEFAULT = 1000;
 
 /** 一天的长度 */
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** UTC+8 偏移 */
-const TZ_OFFSET_MS = 8 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
 
-/** 当前自然日（UTC+8）：YYYY-MM-DD */
-export function dayKey(now = Date.now()): string {
-  return new Date(now + TZ_OFFSET_MS).toISOString().slice(0, 10);
+/** 当前自然日（按给定时区，默认 UTC+8）：YYYY-MM-DD */
+export function dayKey(
+  now = Date.now(),
+  offsetMinutes = DEFAULT_TZ_OFFSET_MINUTES,
+): string {
+  return new Date(now + offsetMinutes * MINUTE_MS).toISOString().slice(0, 10);
 }
 
-/** 距离下一次额度重置（UTC+8 零点）还有多少毫秒 */
-export function msUntilReset(now = Date.now()): number {
-  const shifted = now + TZ_OFFSET_MS;
+/** 距离下一次额度重置（给定时区的零点）还有多少毫秒 */
+export function msUntilReset(
+  now = Date.now(),
+  offsetMinutes = DEFAULT_TZ_OFFSET_MINUTES,
+): number {
+  const shifted = now + offsetMinutes * MINUTE_MS;
   const nextDayStart = Math.floor(shifted / DAY_MS) * DAY_MS + DAY_MS;
   return nextDayStart - shifted;
 }
@@ -81,7 +91,8 @@ export function computeQuota(
   principal: QuotaPrincipal,
   now = Date.now(),
 ): QuotaState {
-  const day = dayKey(now);
+  const offsetMinutes = db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES;
+  const day = dayKey(now, offsetMinutes);
   const usageKey = usageKeyFor(principal);
 
   const user = principal.username ? db.users[principal.username] : undefined;
@@ -102,7 +113,7 @@ export function computeQuota(
     blocked,
     usageKey,
     day,
-    resetAt: now + msUntilReset(now),
+    resetAt: now + msUntilReset(now, offsetMinutes),
   };
 }
 
@@ -119,7 +130,7 @@ export function addUsage(
   const amount = Math.max(0, Math.floor(tokens));
   if (amount === 0) return;
 
-  const day = dayKey(now);
+  const day = dayKey(now, db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES);
   const key = usageKeyFor(principal);
   const record = db.usage[key];
 

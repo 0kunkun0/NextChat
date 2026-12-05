@@ -8,7 +8,10 @@ import {
 import { hashPassword, isPasswordAcceptable, verifyPassword } from "./password";
 import {
   clampLimit,
+  DEFAULT_TZ_OFFSET_MINUTES,
+  formatTzOffset,
   normalizeLevel,
+  parseTzOffset,
   recordLogin,
   type AccountLevel,
   type LoginRecord,
@@ -36,6 +39,7 @@ import { normalizeUsername, MAX_DAILY_TOKEN_LIMIT } from "./users-db";
  *   get user <user>                   查看某个用户（管理员）
  *   add user <user> <pwd> [limit]     添加用户（管理员，默认 1000）
  *   list user                         列出所有用户（管理员）
+ *   set timezone <±HH:MM>             设置时区（每日额度按该时区零点重置，管理员）
  *   set realtime save <分钟>          清理实时聊天 X 分钟前的消息和附件（管理员）
  *   set user level <user> <1|2|3>     改账号级别（1 最高，3 最低）
  *   set user limit <user> <limit>     改额度（管理员）
@@ -309,6 +313,43 @@ export async function executeConsoleCommand(
     return { lines };
   }
 
+  if (lower === "get" && args[0]?.toLowerCase() === "timezone") {
+    const offset = db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES;
+    return {
+      lines: [
+        `当前时区：UTC${formatTzOffset(offset)}`,
+        "每日 token 额度按该时区的零点重置（默认 UTC+08:00）",
+      ],
+    };
+  }
+
+  if (lower === "set" && args[0]?.toLowerCase() === "timezone") {
+    const notAdmin = requireAdmin(principal);
+    if (notAdmin) return notAdmin;
+
+    const raw = args[1];
+    if (!raw) {
+      return error("用法：set timezone +08:00（UTC-12:00 ~ UTC+14:00）");
+    }
+
+    const offset = parseTzOffset(raw);
+    if (offset === null) {
+      return error(
+        `时区格式不对：${raw}。应为 +08:00 / -01:00 这种 UTC 偏移（UTC-12:00 ~ UTC+14:00）`,
+      );
+    }
+
+    db.tzOffsetMinutes = offset;
+    await deps.save(db);
+    return {
+      lines: [
+        `已把时区设为 UTC${formatTzOffset(offset)}`,
+        "每日 token 额度将从该时区的零点起重新计算",
+      ],
+      changed: true,
+    };
+  }
+
   if (lower === "get" && args[0]?.toLowerCase() === "level") {
     const notLoggedIn = requireLogin(principal);
     if (notLoggedIn) return notLoggedIn;
@@ -435,7 +476,10 @@ export async function executeConsoleCommand(
     if (users.length === 0) return { lines: ["（还没有任何用户）"] };
 
     const lines = [
-      `用户列表（${users.length} 个，今天 ${dayKey(now)}）：`,
+      `用户列表（${users.length} 个，今天 ${dayKey(
+        now,
+        db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES,
+      )}）：`,
       "用户名            角色    级别  额度        今日已用  状态",
     ];
     for (const user of users) {
@@ -572,7 +616,10 @@ export async function executeConsoleCommand(
         "（包含密码哈希，请妥善保管）",
       ],
       download: {
-        filename: `nextchat-users-${dayKey(now)}.json`,
+        filename: `nextchat-users-${dayKey(
+          now,
+          db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES,
+        )}.json`,
         content: JSON.stringify(db, null, 2),
       },
     };
