@@ -39,6 +39,7 @@ const en: LocaleType = {
     LoginRequired: "Sign in from Settings to use live chat",
     NotLoggedIn: "Not signed in",
     Back: "Back",
+    Announcement: "Admin announcement",
     Unread: (count: number) => `${count} unread messages`,
     Empty: "No messages yet — say hello",
     Placeholder: "Say something… (Enter to send, Shift+Enter for newline)",
@@ -465,6 +466,11 @@ const en: LocaleType = {
     SendPreviewBubble: {
       Title: "Send Preview Bubble",
       SubTitle: "Preview markdown in bubble",
+    },
+    SidebarMask: {
+      Title: "Show the Masks button in the sidebar",
+      SubTitle:
+        "Hide the masks entry in the top bar (mask management is unaffected)",
     },
     TopClock: {
       Title: "Show clock in the top-right corner",

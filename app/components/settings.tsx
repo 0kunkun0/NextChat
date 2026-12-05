@@ -3194,6 +3194,23 @@ export function Settings() {
           </ListItem>
 
           <ListItem
+            title={Locale.Settings.SidebarMask.Title}
+            subTitle={Locale.Settings.SidebarMask.SubTitle}
+          >
+            <input
+              aria-label={Locale.Settings.SidebarMask.Title}
+              type="checkbox"
+              checked={config.showSidebarMask !== false}
+              onChange={(e) =>
+                updateConfig(
+                  (config) =>
+                    (config.showSidebarMask = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
             title={Locale.Settings.TopClock.Title}
             subTitle={Locale.Settings.TopClock.SubTitle}
           >

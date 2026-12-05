@@ -21,6 +21,14 @@ export const CONSOLE_HELP: HelpItem[] = [
     description: "查看自己的账号级别（1 最高 / 3 最低）",
   },
   { usage: "get status", description: "查看自己的登录时间与 IP（最近 10 条）" },
+  {
+    usage: "get realtime [条数]",
+    description: "查看最近的实时聊天消息（默认 10，最多 50）",
+  },
+  {
+    usage: "send realtime <内容>",
+    description: "以当前账号发一条实时聊天消息",
+  },
   { usage: "set password <pwd>", description: "修改自己的密码" },
   { usage: "save", description: "确认保存（修改会实时写库）" },
   {

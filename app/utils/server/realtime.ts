@@ -289,6 +289,38 @@ export async function cleanupRealtime(
   };
 }
 
+/** 读最近 N 条消息（时间升序，方便直接打印） */
+export async function listRealtimeMessages(
+  limit = 20,
+): Promise<RealtimeMessage[]> {
+  const count = Math.min(
+    REALTIME_MAX_MESSAGES,
+    Math.max(1, Math.floor(limit) || 20),
+  );
+  const raw = await redisCommand(["LRANGE", REALTIME_LIST_KEY, 0, count - 1]);
+  if (!Array.isArray(raw)) return [];
+
+  return mergeRealtimeMessages(
+    (raw as unknown[])
+      .map(parseRealtimeMessage)
+      .filter((item): item is RealtimeMessage => !!item),
+  );
+}
+
+/** 追加一条消息（LPUSH + 截断），返回最终的消息 */
+export async function appendRealtimeMessage(
+  message: RealtimeMessage,
+): Promise<RealtimeMessage> {
+  await redisCommand(["LPUSH", REALTIME_LIST_KEY, JSON.stringify(message)]);
+  await redisCommand([
+    "LTRIM",
+    REALTIME_LIST_KEY,
+    0,
+    REALTIME_MAX_MESSAGES - 1,
+  ]);
+  return message;
+}
+
 export function realtimeFileKey(id: string): string {
   return `${REALTIME_FILE_PREFIX}:${id}`;
 }

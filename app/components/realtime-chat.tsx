@@ -96,6 +96,10 @@ export function RealtimeChat(
   const [images, setImages] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [rawMessage, setRawMessage] = useState<RealtimeMessage | null>(null);
+  /** 未登录时展示的管理员公告（最后一条 admin 消息） */
+  const [announcement, setAnnouncement] = useState<RealtimeMessage | null>(
+    null,
+  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -150,6 +154,37 @@ export function RealtimeChat(
    *   2. SSE 不可用（反代缓冲、断线太频繁）就退回轮询；
    *   3. 打开页面就标记已读，侧边栏小红点清零。
    */
+  /**
+   * 未登录也能看到「最后一条管理员公告」：告诉还没账号的人怎么找管理员要账号。
+   * 只拉这一条，不会暴露其它聊天内容。
+   */
+  useEffect(() => {
+    if (!authReady || loggedIn) {
+      setAnnouncement(null);
+      return;
+    }
+
+    let disposed = false;
+    void (async () => {
+      try {
+        const res = await fetch("/api/realtime/announcement", {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (!disposed) {
+          setAnnouncement(data?.message ?? null);
+        }
+      } catch (e) {
+        console.warn("[Realtime] failed to load announcement", e);
+      }
+    })();
+
+    return () => {
+      disposed = true;
+    };
+  }, [authReady, loggedIn]);
+
   useEffect(() => {
     if (!loggedIn) {
       setLoading(false);
@@ -354,6 +389,25 @@ export function RealtimeChat(
         {(!authReady || loading) && (
           <div className={styles["realtime-loading"]}>
             <LoadingIcon />
+          </div>
+        )}
+
+        {authReady && !loggedIn && announcement && (
+          <div className={styles["realtime-row"]}>
+            <div className={styles["realtime-avatar"]}>
+              {announcement.author.slice(0, 1).toUpperCase()}
+            </div>
+            <div className={styles["realtime-main"]}>
+              <div className={styles["realtime-author"]}>
+                {announcement.author} · {Locale.Realtime.Announcement}
+              </div>
+              <div className={styles["realtime-bubble"]}>
+                <Markdown content={announcement.content} />
+              </div>
+              <div className={styles["realtime-time"]}>
+                {formatTime(announcement.createdAt)}
+              </div>
+            </div>
           </div>
         )}
 

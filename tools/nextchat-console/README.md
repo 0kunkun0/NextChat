@@ -51,6 +51,8 @@ admin> add user alice alice-pass 5000
 | `set password <pwd>` | 改自己的密码 |
 | `add user <user> <pwd> [limit]` | 添加用户（默认 1000，`-1` 无限） |
 | `get status` | 查看自己的登录时间与 IP（最近 10 条） |
+| `get realtime [条数]` | 查看最近的实时聊天消息（默认 10，最多 50） |
+| `send realtime <内容>` | 以当前账号发一条实时聊天消息 |
 | `get timezone` | 查看当前时区（每日额度重置用） |
 | `set timezone <±HH:MM>` | 设置时区，如 `+08:00`、`-01:00`（UTC-12:00 ~ UTC+14:00） |
 | `set realtime save <分钟>` | 清理实时聊天里 X 分钟之前的消息和附件（1~999999） |

@@ -1,9 +1,13 @@
 import { helpLines } from "../console-help";
 import {
+  appendRealtimeMessage,
+  buildRealtimeMessage,
   cleanupRealtime,
+  listRealtimeMessages,
   MAX_CLEANUP_MINUTES,
   MIN_CLEANUP_MINUTES,
   parseCleanupMinutes,
+  type RealtimeMessage,
 } from "./realtime";
 import { hashPassword, isPasswordAcceptable, verifyPassword } from "./password";
 import {
@@ -35,6 +39,8 @@ import { normalizeUsername, MAX_DAILY_TOKEN_LIMIT } from "./users-db";
  *   init                              初始化用户系统（创建 admin / Admin@123）
  *   login <user> <pwd>                登录，返回会话令牌
  *   logout                            退出（客户端丢弃令牌）
+ *   get realtime [条数]               查看最近的实时聊天消息（默认 10，最多 50）
+ *   send realtime <内容>             以当前账号发一条实时聊天消息
  *   get limit                         查看自己的每日额度
  *   set password <pwd>                修改自己的密码
  *   get user <user>                   查看某个用户（管理员）
@@ -80,6 +86,14 @@ export type ConsoleDeps = {
   save: (db: UsersDb) => Promise<void>;
   /** 客户端 IP（写登录记录用） */
   ip?: string;
+  /**
+   * 实时聊天的读写（命令行 / 网页共用）。
+   * 默认走 Upstash；测试里可以注入内存实现。
+   */
+  realtime?: {
+    list: (limit: number) => Promise<RealtimeMessage[]>;
+    send: (message: RealtimeMessage) => Promise<unknown>;
+  };
   /** 签发控制台会话令牌 */
   signToken: (username: string, role: ConsoleRole) => Promise<string | null>;
 };
@@ -326,6 +340,87 @@ export async function executeConsoleCommand(
       );
     }
     return { lines };
+  }
+
+  if (lower === "get" && args[0]?.toLowerCase() === "realtime") {
+    const notLoggedIn = requireLogin(principal);
+    if (notLoggedIn) return notLoggedIn;
+
+    const requested = Number(args[1]);
+    const limit = Number.isFinite(requested)
+      ? Math.min(50, Math.max(1, Math.floor(requested)))
+      : 10;
+
+    const service = deps.realtime ?? {
+      list: listRealtimeMessages,
+      send: appendRealtimeMessage,
+    };
+
+    try {
+      const messages = await service.list(limit);
+      if (messages.length === 0) {
+        return { lines: ["（实时聊天还没有消息）"] };
+      }
+
+      const offset = db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES;
+      const lines = [`最近 ${messages.length} 条实时聊天（时间 / 用户）：`];
+      for (const message of messages) {
+        const time = formatTimeInTz(message.createdAt, offset);
+        const body = message.content.replace(/\s+/g, " ").slice(0, 300);
+        const files = message.files?.length
+          ? `（附件 ${message.files.length} 个）`
+          : "";
+        const images = message.images?.length
+          ? `（图片 ${message.images.length} 张）`
+          : "";
+        lines.push(`[${time}] ${message.author}: ${body}${images}${files}`);
+      }
+      return { lines };
+    } catch (e) {
+      return error(`读取实时聊天失败：${(e as Error)?.message ?? "unknown"}`);
+    }
+  }
+
+  if (lower === "send" && args[0]?.toLowerCase() === "realtime") {
+    const notLoggedIn = requireLogin(principal);
+    if (notLoggedIn) return notLoggedIn;
+
+    const content = args.slice(1).join(" ").trim();
+    if (!content) {
+      return error("用法：send realtime <内容>");
+    }
+
+    const built = buildRealtimeMessage({
+      author: principal!.username,
+      content,
+      now,
+    });
+    if (!built.ok) {
+      return error(
+        built.error === "content-too-long"
+          ? `内容太长（上限 ${5000} 字）`
+          : "消息内容不合法",
+      );
+    }
+
+    const service = deps.realtime ?? {
+      list: listRealtimeMessages,
+      send: appendRealtimeMessage,
+    };
+
+    try {
+      await service.send(built.message);
+      const time = formatTimeInTz(
+        built.message.createdAt,
+        db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES,
+      );
+      return {
+        lines: [`已发送（${time}）：${built.message.author}: ${content}`],
+        changed: true,
+      };
+    } catch (e) {
+      return error(`发送失败：${(e as Error)?.message ?? "unknown"}`);
+    }
   }
 
   if (lower === "get" && args[0]?.toLowerCase() === "timezone") {

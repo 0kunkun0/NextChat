@@ -109,6 +109,9 @@ export const DEFAULT_CONFIG = {
   /** 页面右上角的小时钟（YY月DD日 星期D HH:MM），跟随设备时间 */
   showTopClock: true,
 
+  /** 侧边栏顶部的「面具」入口（默认显示；用的人少可以关掉） */
+  showSidebarMask: true,
+
   disablePromptHint: false,
 
   dontShowMaskSplashScreen: true, // dont show splash screen when create chat

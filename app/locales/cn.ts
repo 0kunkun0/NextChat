@@ -37,6 +37,7 @@ const cn = {
     LoginRequired: "请先在设置里登录账号，才能使用实时聊天",
     NotLoggedIn: "未登录",
     Back: "返回",
+    Announcement: "管理员公告",
     Unread: (count: number) => `${count} 条未读消息`,
     Empty: "还没有消息，来说第一句吧",
     Placeholder: "说点什么…（Enter 发送，Shift+Enter 换行）",
@@ -452,6 +453,10 @@ const cn = {
     SendPreviewBubble: {
       Title: "预览气泡",
       SubTitle: "在预览气泡中预览 Markdown 内容",
+    },
+    SidebarMask: {
+      Title: "显示侧边栏「面具」按钮",
+      SubTitle: "关掉后顶部栏不再显示面具入口（设置页里的面具管理不受影响）",
     },
     TopClock: {
       Title: "显示右上角时间",

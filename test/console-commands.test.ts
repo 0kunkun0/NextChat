@@ -23,6 +23,7 @@ import {
 } from "../app/utils/server/console";
 import { hashPassword } from "../app/utils/server/password";
 import { formatTimeInTz } from "../app/utils/server/users-db";
+import type { RealtimeMessage } from "../app/utils/server/realtime";
 import { emptyDb, type UsersDb } from "../app/utils/server/users-db";
 
 const ADMIN: ConsolePrincipal = { username: "admin", role: "admin" };
@@ -607,5 +608,93 @@ describe("登录记录按库里的时区显示", () => {
 
     const result = await run("get status", db, ADMIN, deps);
     expect(result.lines.join("\\n")).toContain("18:30");
+  });
+});
+
+describe("控制台：实时聊天命令", () => {
+  function makeRealtime() {
+    const messages: RealtimeMessage[] = [];
+    return {
+      messages,
+      service: {
+        list: async (limit: number) =>
+          [...messages].sort((a, b) => a.createdAt - b.createdAt).slice(-limit),
+        send: async (message: RealtimeMessage) => {
+          messages.push(message);
+        },
+      },
+    };
+  }
+
+  function depsWithRealtime(service: any) {
+    const { deps } = makeDeps();
+    return { ...deps, realtime: service };
+  }
+
+  test("send realtime 以当前账号发送，get realtime 列出来（时间按库时区）", async () => {
+    const { messages, service } = makeRealtime();
+    const deps = depsWithRealtime(service);
+    const db = await seededDb();
+    db.tzOffsetMinutes = 480;
+
+    const sent = await executeConsoleCommand(
+      "send realtime 大家好，这是公告",
+      db,
+      ADMIN,
+      deps,
+      Date.parse("2026-12-05T10:30:00.000Z"), // 北京 18:30
+    );
+    expect(sent.changed).toBe(true);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].author).toBe("admin");
+    expect(messages[0].content).toBe("大家好，这是公告");
+
+    const listed = await run("get realtime 5", db, ADMIN, deps);
+    const text = listed.lines.join("\n");
+    expect(text).toContain("admin");
+    expect(text).toContain("大家好，这是公告");
+    expect(text).toContain("18:30");
+  });
+
+  test("send realtime 需要登录、需要内容", async () => {
+    const { service } = makeRealtime();
+    const deps = depsWithRealtime(service);
+    const db = await seededDb();
+
+    expect(
+      (await run("send realtime hi", db, null, deps)).lines.join(""),
+    ).toContain("请先登录");
+
+    expect(
+      (await run("send realtime", db, ADMIN, deps)).lines.join(""),
+    ).toContain("用法：send realtime");
+
+    expect(
+      (await run("get realtime", db, null, deps)).lines.join(""),
+    ).toContain("请先登录");
+  });
+
+  test("空列表 / 条数限制", async () => {
+    const { service } = makeRealtime();
+    const deps = depsWithRealtime(service);
+    const db = await seededDb();
+
+    expect(
+      (await run("get realtime", db, ADMIN, deps)).lines.join(""),
+    ).toContain("还没有消息");
+
+    // 发 3 条，只取最近 2 条
+    for (const text of ["一", "二", "三"]) {
+      await executeConsoleCommand(
+        `send realtime ${text}`,
+        db,
+        ADMIN,
+        deps,
+        Date.now(),
+      );
+    }
+    const listed = await run("get realtime 2", db, ADMIN, deps);
+    expect(listed.lines.join("\n")).toContain("三");
+    expect(listed.lines.join("\n")).not.toContain("一:");
   });
 });
