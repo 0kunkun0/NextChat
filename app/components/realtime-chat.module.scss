@@ -139,38 +139,21 @@
   font-size: 14px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+  /*
+   * 全部走主题变量：
+   *   --white / --black / --border-in-light 在 :root（亮色）、body.dark（显式深色）
+   *   以及 @media (prefers-color-scheme: dark) 的 :root（auto + 深色系统）里都有定义，
+   *   硬编码颜色会导致 auto 模式（body 上没有 .dark 类）变成亮底浅字、看不见。
+   */
   border: var(--border-in-light);
   background: var(--white);
   color: var(--black);
 }
 
 .realtime-bubble-mine {
-  background: #e8f4f7;
-  border-color: #cfe6ec;
-}
-
-/* 注意：CSS Modules 会把 .dark 也加哈希，必须用 :global 才能命中 body.dark */
-:global(.dark) .realtime-bubble-mine {
-  background: #17434d;
-  border-color: #1d93ab;
-  color: #e7f1f8;
-}
-
-:global(.dark) .realtime-bubble {
-  background: #16181c;
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #d7e2ea;
-}
-
-:global(.dark) .realtime-composer,
-:global(.dark) .realtime {
-  background: #101215;
-}
-
-:global(.dark) .realtime-input {
-  background: #16181c;
-  color: #e7f1f8;
-  border-color: rgba(255, 255, 255, 0.14);
+  /* --second 在亮色是浅蓝、深色是深青，正好当“自己”的底色 */
+  background: var(--second);
+  color: var(--black);
 }
 
 .realtime-bubble :global(p),
@@ -214,20 +197,41 @@
 /* 气泡操作：只有复制 / 查看原始内容，平时淡一点，悬停才明显 */
 .realtime-actions {
   display: flex;
-  gap: 2px;
-  margin-top: 6px;
-  opacity: 0.45;
+  gap: 6px;
+  margin-top: 8px;
+  opacity: 0.6;
   transition: opacity 0.15s ease;
+}
+
+.realtime-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  height: 20px;
+  border-radius: 999px;
+  border: var(--border-in-light);
+  background: transparent;
+  color: var(--black);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+
+  svg {
+    width: 12px;
+    height: 12px;
+    fill: currentColor;
+  }
+
+  &:hover {
+    background: var(--hover-color);
+  }
 }
 
 .realtime-bubble:hover .realtime-actions,
 .realtime-bubble-mine:hover .realtime-actions {
   opacity: 1;
-}
-
-.realtime-actions .icon-button {
-  height: 20px;
-  padding: 0 6px;
 }
 
 .realtime-time {
@@ -295,9 +299,15 @@
   padding: 8px 10px;
   font-size: 14px;
   line-height: 1.5;
+  /* 用变量：auto + 深色系统时也能拿到深色底 */
   background: var(--white);
   color: var(--black);
   outline: none;
+
+  &::placeholder {
+    color: var(--black);
+    opacity: 0.45;
+  }
 }
 
 .realtime-buttons {

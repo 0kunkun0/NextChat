@@ -473,20 +473,27 @@ export function RealtimeChat(
                   ) : null}
 
                   {/* 气泡上只保留「复制」和「查看原始内容」 */}
+                  {/* 气泡上只保留「复制」和「查看原始内容」 */}
                   <div className={styles["realtime-actions"]}>
-                    <IconButton
-                      icon={<CopyIcon />}
-                      text={Locale.Realtime.Copy}
+                    <button
+                      type="button"
+                      className={styles["realtime-action"]}
                       onClick={() => {
                         void copyToClipboard(message.content);
                         showToast(Locale.Realtime.Copied);
                       }}
-                    />
-                    <IconButton
-                      icon={<EyeIcon />}
-                      text={Locale.Realtime.Raw}
+                    >
+                      <CopyIcon />
+                      <span>{Locale.Realtime.Copy}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles["realtime-action"]}
                       onClick={() => setRawMessage(message)}
-                    />
+                    >
+                      <EyeIcon />
+                      <span>{Locale.Realtime.Raw}</span>
+                    </button>
                   </div>
                 </div>
 
