@@ -9,6 +9,7 @@ import { ImportSessionPicker } from "./import-session-picker";
 import {
   MAX_IMPORT_BYTES,
   parseDeepseekExport,
+  stripOverlappingPrefix,
   type ImportedConversation,
 } from "../utils/deepseek-import";
 
@@ -48,23 +49,28 @@ export function DeepseekImportSection() {
         return;
       }
 
-      // 本地已有同标题的会话直接排除，避免重复导入
+      /**
+       * 同标题的会话不再直接丢弃，而是**追加**到已有会话末尾。
+       *
+       * 典型场景：一段对话先在老版本导出，接着聊了很久又导出一次；
+       * 先导入老版本再导入新版本，新内容就会接在老对话后面
+       * （和旧内容重复的部分会自动去掉）。
+       */
       const existingTopics = new Set(
         useChatStore.getState().sessions.map((session) => session.topic),
       );
-      const available = imported.filter(
-        (item) => !existingTopics.has(item.title),
+
+      const available = imported.map((item) =>
+        existingTopics.has(item.title)
+          ? {
+              ...item,
+              title: `${item.title}${Locale.Settings.DeepseekImport.AppendSuffix}`,
+            }
+          : item,
       );
-      const duplicated = imported.length - available.length;
 
-      if (available.length === 0) {
-        showToast(
-          Locale.Settings.DeepseekImport.AllDuplicated(imported.length),
-        );
-        return;
-      }
-
-      setSkippedCount(skipped.length + duplicated);
+      // 提示里额外算上被跳过的（损坏 / 无内容）会话
+      setSkippedCount(skipped.length);
       setCandidates(available);
     } catch (e: any) {
       const reason = String(e?.message ?? e);
@@ -85,12 +91,59 @@ export function DeepseekImportSection() {
       return;
     }
 
-    const startIndex = useChatStore.getState().sessions.length;
-    useChatStore.setState((state) => ({
-      sessions: [...state.sessions, ...picked.map((item) => item.session)],
-      // 选中第一条导入的会话，回到聊天页就能看到
-      currentSessionIndex: startIndex,
-    }));
+    const snapshot = useChatStore.getState().sessions;
+    const indexByTopic = new Map<string, number>();
+    snapshot.forEach((session, index) => {
+      if (!indexByTopic.has(session.topic))
+        indexByTopic.set(session.topic, index);
+    });
+
+    const appended: { index: number; count: number }[] = [];
+    const fresh: ImportedConversation[] = [];
+
+    for (const item of picked) {
+      const target = indexByTopic.get(item.session.topic);
+      if (target === undefined) {
+        fresh.push(item);
+      } else {
+        appended.push({ index: target, count: item.session.messages.length });
+      }
+    }
+
+    const startIndex = snapshot.length;
+    useChatStore.setState((state) => {
+      const sessions = [...state.sessions];
+
+      // 追加：去掉和已有会话尾部重叠的部分，只接新内容
+      for (const item of picked) {
+        const target = indexByTopic.get(item.session.topic);
+        if (target === undefined) continue;
+
+        const existing = sessions[target];
+        const extra = stripOverlappingPrefix(
+          existing.messages,
+          item.session.messages,
+        );
+        if (extra.length === 0) continue;
+
+        sessions[target] = {
+          ...existing,
+          messages: [...existing.messages, ...extra],
+          lastUpdate: Date.now(),
+        };
+      }
+
+      return {
+        sessions: [...sessions, ...fresh.map((item) => item.session)],
+        // 优先选中新导入的会话；只追加时停在被追加的那个
+        currentSessionIndex:
+          fresh.length > 0
+            ? startIndex
+            : appended.length > 0
+            ? appended[0].index
+            : state.currentSessionIndex,
+      };
+    });
 
     showToast(
       Locale.Settings.DeepseekImport.Success(
@@ -98,6 +151,9 @@ export function DeepseekImportSection() {
         skippedCount + (candidates.length - picked.length),
       ),
     );
+    if (appended.length > 0) {
+      showToast(Locale.Settings.DeepseekImport.Appended(appended.length));
+    }
     setCandidates(null);
   };
 
@@ -121,7 +177,7 @@ export function DeepseekImportSection() {
           <input
             ref={inputRef}
             type="file"
-            accept=".zip,application/zip"
+            accept=".zip,.json,application/zip,application/json"
             style={{ display: "none" }}
             onChange={(e) => {
               const file = e.currentTarget.files?.[0];

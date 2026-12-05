@@ -558,7 +558,7 @@ const cn = {
     DeepseekImport: {
       Title: "从 DeepSeek 导入会话",
       SubTitle:
-        "选择官网导出的 deepseek_data-*.zip，在本地解析后追加到会话列表末尾（不覆盖已有会话，同标题的会跳过）",
+        "选择官网导出的 deepseek_data-*.zip，或老版本的 conversations.json，在本地解析后追加到会话列表末尾（不覆盖已有会话，同标题的会跳过）",
       Button: "选择导出文件",
       Importing: "导入中…",
       PickTitle: (count: number) => `选择要导入的会话（${count} 个）`,
@@ -574,7 +574,9 @@ const cn = {
         `没有可导入的会话${skipped > 0 ? `（跳过 ${skipped} 个）` : ""}`,
       AllDuplicated: (count: number) =>
         `${count} 个会话本地都已存在，未重复导入`,
+      AppendSuffix: "（追加到已有会话）",
       Failed: (reason: string) => `导入失败：${reason}`,
+      Appended: (count: number) => `已追加到 ${count} 个已有会话末尾`,
       TooLarge: "压缩包超过 128MB，请在电脑上解压后分批导入",
       Reason: (raw: string) => {
         const map: Record<string, string> = {

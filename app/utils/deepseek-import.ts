@@ -90,7 +90,16 @@ export interface DeepseekImportOptions {
 const defaultCreateId = () =>
   `dsi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-/** 读压缩包并解析出所有可导入的会话 */
+/**
+ * 读压缩包 / JSON 并解析出所有可导入的会话。
+ *
+ * 支持两种导出：
+ *   1. **新版压缩包**（`deepseek_data-*.zip`，manifest v3）：manifest.json +
+ *      chat_session_index.json + chat_sessions/{id}.json；
+ *   2. **老版本导出**（导出的 `conversations.json` 数组，也可以直接选这个 JSON）：
+ *      [{ id, title, inserted_at, updated_at, mapping: { ... } }]，
+ *      mapping 是消息树，节点 message.fragments 里是 REQUEST / RESPONSE / THINK。
+ */
 export function parseDeepseekExport(
   bytes: Uint8Array,
   options: DeepseekImportOptions = {},
@@ -99,6 +108,14 @@ export function parseDeepseekExport(
     throw new Error("too-large");
   }
 
+  // 1) 纯 JSON：老版本导出解压后的 conversations.json（或单个会话对象）
+  if (!isZip(bytes)) {
+    const json = parseJsonBytes(bytes);
+    if (json === undefined) throw new Error("unreadable-archive");
+    return parseLegacyJson(json, options);
+  }
+
+  // 2) 压缩包：新版有 manifest，老版本可能只有 conversations.json
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes);
@@ -106,6 +123,51 @@ export function parseDeepseekExport(
     throw new Error("unreadable-archive");
   }
 
+  if (!files[MANIFEST_ENTRY]) {
+    const legacyRaw = findEntry(files, "conversations.json");
+    if (!legacyRaw) throw new Error("missing-manifest");
+    const json = parseJsonBytes(legacyRaw);
+    if (json === undefined) throw new Error("missing-manifest");
+    return parseLegacyJson(json, options);
+  }
+
+  return parseV3Archive(files, options);
+}
+
+/** zip 的魔数：PK\x03\x04 */
+function isZip(bytes: Uint8Array): boolean {
+  return (
+    bytes.length > 3 &&
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    bytes[2] === 0x03 &&
+    bytes[3] === 0x04
+  );
+}
+
+function parseJsonBytes(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(strFromU8(bytes));
+  } catch {
+    return undefined;
+  }
+}
+
+/** 老版本压缩包里 conversations.json 可能在子目录 */
+function findEntry(
+  files: Record<string, Uint8Array>,
+  name: string,
+): Uint8Array | undefined {
+  if (files[name]) return files[name];
+  const key = Object.keys(files).find((item) => item.endsWith(`/${name}`));
+  return key ? files[key] : undefined;
+}
+
+/** 新版导出（manifest v3） */
+function parseV3Archive(
+  files: Record<string, Uint8Array>,
+  options: DeepseekImportOptions,
+): DeepseekImportResult {
   // manifest.json：只认 v3
   const manifestRaw = files[MANIFEST_ENTRY];
   if (!manifestRaw) throw new Error("missing-manifest");
@@ -177,6 +239,70 @@ export function parseDeepseekExport(
     }
   }
 
+  return finishImport(imported, skipped);
+}
+
+/**
+ * 老版本导出的 `conversations.json`：
+ * [{ id, title, inserted_at, updated_at, mapping: { root: {...}, "1": {...} } }]
+ */
+export function parseLegacyJson(
+  data: unknown,
+  options: DeepseekImportOptions = {},
+): DeepseekImportResult {
+  const list = toLegacyList(data);
+  if (list.length === 0) throw new Error("no-conversations");
+
+  const imported: ImportedConversation[] = [];
+  const skipped: SkippedConversation[] = [];
+
+  list.forEach((conversation, index) => {
+    const exportId =
+      typeof conversation?.id === "string"
+        ? conversation.id
+        : `legacy-${index + 1}`;
+
+    try {
+      const file = legacyToConversationFile(conversation, index);
+      const title = normalizeTitle(conversation?.title) ?? "未命名会话";
+      const session = toChatSession(file, title, options);
+
+      imported.push({
+        exportId,
+        title,
+        session,
+        pinned: false,
+        updatedAt: parseTimeOr(conversation?.updated_at, session.lastUpdate),
+        messageCount: session.messages.length,
+      });
+    } catch (e: any) {
+      skipped.push({
+        id: exportId,
+        title: normalizeTitle(conversation?.title),
+        reason: String(e?.message ?? e),
+      });
+    }
+  });
+
+  return finishImport(imported, skipped);
+}
+
+function toLegacyList(data: unknown): DeepseekLegacyConversation[] {
+  if (Array.isArray(data)) return data as DeepseekLegacyConversation[];
+  if (data && typeof data === "object") {
+    const record = data as any;
+    if (Array.isArray(record.conversations)) {
+      return record.conversations as DeepseekLegacyConversation[];
+    }
+    if (record.mapping) return [record as DeepseekLegacyConversation];
+  }
+  return [];
+}
+
+function finishImport(
+  imported: ImportedConversation[],
+  skipped: SkippedConversation[],
+): DeepseekImportResult {
   // 置顶的排最前面，其余按更新时间倒序：导入弹窗里就是这个顺序
   imported.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -184,6 +310,140 @@ export function parseDeepseekExport(
   });
 
   return { imported, skipped };
+}
+
+/** 老版本会话的原始结构（只列用到的字段） */
+export interface DeepseekLegacyConversation {
+  id?: string;
+  title?: string | null;
+  inserted_at?: string;
+  updated_at?: string;
+  mapping?: Record<
+    string,
+    {
+      id?: string;
+      parent?: string | null;
+      children?: string[];
+      message?: {
+        files?: { id?: string; file_name?: string }[];
+        model?: string;
+        inserted_at?: string;
+        fragments?: { type?: string; content?: string }[];
+      } | null;
+    }
+  >;
+}
+
+/**
+ * 老版本会话 → 内部统一的 `DeepseekConversationFile`。
+ *
+ * 消息树里同一层可能有多条分支（重新生成的回答）：取**最后一个子节点**，
+ * 也就是站点上默认展示的最新那条。
+ */
+export function legacyToConversationFile(
+  conversation: DeepseekLegacyConversation,
+  index = 0,
+): DeepseekConversationFile {
+  const mapping = conversation?.mapping ?? {};
+  const chain = legacyMessageChain(mapping);
+
+  const messages: DeepseekMessage[] = [];
+  chain.forEach((entry, position) => {
+    const source = entry.message ?? {};
+    const fragments: DeepseekFragment[] = Array.isArray(source.fragments)
+      ? source.fragments.map((fragment: { type?: string }) => ({ ...fragment }))
+      : [];
+
+    // 老版本的附件挂在 message.files 上，转成 FILE 片段复用现有逻辑
+    if (Array.isArray(source.files) && source.files.length > 0) {
+      fragments.push({
+        type: "FILE",
+        files: source.files.map((file: { file_name?: string }) => ({
+          file_name: String(file?.file_name ?? "file"),
+        })),
+      });
+    }
+
+    if (fragments.length === 0) return;
+
+    const isUser = fragments.some((fragment) => fragment.type === "REQUEST");
+    messages.push({
+      id: position + 1,
+      parent_id: position === 0 ? null : position,
+      role: isUser ? "USER" : "ASSISTANT",
+      status: "FINISHED",
+      inserted_at:
+        source.inserted_at ??
+        conversation?.inserted_at ??
+        new Date().toISOString(),
+      fragments,
+    });
+  });
+
+  if (messages.length === 0) throw new Error("conversation has no messages");
+
+  return {
+    id: conversation?.id ?? `legacy-${index + 1}`,
+    title: conversation?.title ?? null,
+    current_message_id: messages[messages.length - 1].id,
+    inserted_at: conversation?.inserted_at ?? "",
+    messages,
+  };
+}
+
+/** 从根节点沿「最后一个子节点」往下走，得到一条线性的消息链 */
+function legacyMessageChain(
+  mapping: DeepseekLegacyConversation["mapping"],
+): Array<{ key: string; message: any }> {
+  const nodes = mapping ?? {};
+  const entries = Object.entries(nodes);
+  if (entries.length === 0) return [];
+
+  // 根：parent 为 null / 没有 parent；找不到就用 id 为 root 的节点
+  const rootEntry =
+    entries.find(([, node]) => node?.parent === null) ??
+    entries.find(([key, node]) => key === "root" || node?.id === "root") ??
+    entries[0];
+
+  const chain: Array<{ key: string; message: any }> = [];
+  const visited = new Set<string>();
+  let cursor: [string, any] | undefined = rootEntry;
+
+  while (cursor && !visited.has(cursor[0])) {
+    visited.add(cursor[0]);
+    if (chain.length > entries.length + 1) break;
+
+    const [key, node] = cursor;
+    if (node?.message) chain.push({ key, message: node.message });
+
+    // 子节点：优先用 children 数组；再补上 parent 指向自己的节点
+    // （导出的 children 有时没更新，靠 parent 兜底更稳）
+    const currentKey: string = key;
+    const declared: string[] = Array.isArray(node?.children)
+      ? node.children.filter((child: string) => !!nodes[child])
+      : [];
+    const extra = entries
+      .filter(
+        ([childKey, childNode]) =>
+          childNode?.parent === currentKey && !declared.includes(childKey),
+      )
+      .map(([childKey]) => childKey);
+    const children: string[] = [...declared, ...extra];
+    if (children.length === 0) break;
+
+    // 重新生成会产生多个子节点：按插入时间取最新的那个
+    const nextKey =
+      children.length === 1
+        ? children[0]
+        : [...children].sort(
+            (a, b) =>
+              timeOf(nodes[a]?.message?.inserted_at) -
+              timeOf(nodes[b]?.message?.inserted_at),
+          )[children.length - 1];
+    cursor = [nextKey, nodes[nextKey]];
+  }
+
+  return chain;
 }
 
 /** 解析时间串；失败时返回兜底值 */
@@ -481,4 +741,42 @@ function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${bytes} B`;
+}
+
+/** 解析时间；失败给 0（排序用，不能是 NaN） */
+function timeOf(value: unknown): number {
+  const time = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? time : 0;
+}
+
+/**
+ * 导入「同一段对话的新导出」时，把和已有会话**尾部重叠**的部分去掉，
+ * 只返回需要追加的新消息。
+ *
+ * 例：老导出有 10 条，新导出（含旧内容）有 14 条 → 返回后 4 条；
+ * 完全不重叠（比如把旧 JSON 粘进新会话继续聊）→ 原样返回，
+ * 于是新版内容就拼在老对话后面。
+ */
+export function stripOverlappingPrefix(
+  existing: ChatMessage[],
+  imported: ChatMessage[],
+): ChatMessage[] {
+  const key = (message: ChatMessage) =>
+    `${message.role}\u0000${message.content}`;
+
+  const max = Math.min(existing.length, imported.length);
+  for (let size = max; size > 0; size -= 1) {
+    let same = true;
+    for (let i = 0; i < size; i += 1) {
+      const left = existing[existing.length - size + i];
+      const right = imported[i];
+      if (key(left) !== key(right)) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return imported.slice(size);
+  }
+
+  return imported;
 }

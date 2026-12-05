@@ -574,7 +574,7 @@ const en: LocaleType = {
     DeepseekImport: {
       Title: "Import sessions from DeepSeek",
       SubTitle:
-        "Pick a deepseek_data-*.zip exported from chat.deepseek.com; it is parsed locally and appended to the end of the session list (existing sessions are never overwritten, same-title sessions are skipped)",
+        "Pick a deepseek_data-*.zip exported from chat.deepseek.com, or an older conversations.json. It is parsed locally and appended to the end of the session list (existing sessions are never overwritten, same-title sessions are skipped)",
       Button: "Choose export file",
       Importing: "Importing…",
       PickTitle: (count: number) => `Choose sessions to import (${count})`,
@@ -588,6 +588,8 @@ const en: LocaleType = {
           : `Imported ${count} session(s)`,
       NoImportable: (skipped: number) =>
         `Nothing to import${skipped > 0 ? ` (skipped ${skipped})` : ""}`,
+      AppendSuffix: " (append to existing session)",
+      Appended: (count: number) => `Appended to ${count} existing session(s)`,
       AllDuplicated: (count: number) =>
         `All ${count} session(s) already exist locally, nothing imported again`,
       Failed: (reason: string) => `Import failed: ${reason}`,
