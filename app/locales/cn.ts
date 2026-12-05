@@ -36,6 +36,8 @@ const cn = {
     SubTitle: "账号之间分享经验 / 发公告（不经过模型）",
     LoginRequired: "请先在设置里登录账号，才能使用实时聊天",
     NotLoggedIn: "未登录",
+    Back: "返回",
+    Unread: (count: number) => `${count} 条未读消息`,
     Empty: "还没有消息，来说第一句吧",
     Placeholder: "说点什么…（Enter 发送，Shift+Enter 换行）",
     Send: "发送",

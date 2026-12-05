@@ -17,11 +17,20 @@
 .realtime-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 10px 12px;
   border-bottom: var(--border-in-light);
   flex-shrink: 0;
+
+  /* 窄屏没有侧边栏，必须有返回入口 */
+  .realtime-back {
+    flex-shrink: 0;
+  }
+
+  .realtime-heading {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 .realtime-title {
@@ -104,6 +113,18 @@
   align-items: flex-end;
 }
 
+.realtime-avatar-mine {
+  background: #2f7d8c;
+}
+
+.realtime-row-mine .realtime-author {
+  text-align: right;
+}
+
+.realtime-row-mine .realtime-time {
+  text-align: right;
+}
+
 .realtime-author {
   font-size: 12px;
   opacity: 0.6;
@@ -128,9 +149,28 @@
   border-color: #cfe6ec;
 }
 
-.dark .realtime-bubble-mine {
+/* 注意：CSS Modules 会把 .dark 也加哈希，必须用 :global 才能命中 body.dark */
+:global(.dark) .realtime-bubble-mine {
   background: #17434d;
   border-color: #1d93ab;
+  color: #e7f1f8;
+}
+
+:global(.dark) .realtime-bubble {
+  background: #16181c;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #d7e2ea;
+}
+
+:global(.dark) .realtime-composer,
+:global(.dark) .realtime {
+  background: #101215;
+}
+
+:global(.dark) .realtime-input {
+  background: #16181c;
+  color: #e7f1f8;
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .realtime-bubble :global(p),

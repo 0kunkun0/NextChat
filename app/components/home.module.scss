@@ -389,3 +389,27 @@
 .rtl-screen {
   direction: rtl;
 }
+
+/* 侧边栏「实时聊天」入口的未读小红点 */
+.sidebar-bar-button-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.sidebar-unread-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e5484d;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--white);
+}

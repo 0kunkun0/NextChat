@@ -1258,6 +1258,17 @@ export function ChatActions(props: {
         {!isMobileScreen && <MCPAction />}
       </>
       <div className={styles["chat-input-actions-end"]}>
+        {/* 联网搜索：和左侧按钮同一套胶囊样式，开启时变蓝 */}
+        <ChatAction
+          active={config.webSearchEnabled === true}
+          onClick={() =>
+            config.update(
+              (config) => (config.webSearchEnabled = !config.webSearchEnabled),
+            )
+          }
+          text={Locale.Chat.WebSearch.Title}
+          icon={<GlobeIcon />}
+        />
         {config.realtimeConfig.enable && (
           <ChatAction
             onClick={() => props.setShowChatSidePanel(true)}
@@ -1757,7 +1768,15 @@ function _Chat() {
     }
   };
 
+  /**
+   * 提交哨兵：联网搜索 / 知识库检索都会先 await 网络，这段时间里
+   * loading 状态还没置上，连按两次 Enter（或 Enter+点发送）就会发两遍，
+   * 界面上表现为最后一条 user / assistant 消息各出现 2 份。
+   */
+  const submittingRef = useRef(false);
+
   const doSubmit = async (userInput: string) => {
+    if (submittingRef.current) return;
     if (
       userInput.trim() === "" &&
       isEmpty(attachImages) &&
@@ -1783,6 +1802,8 @@ function _Chat() {
       showToast(Locale.Chat.Attachments.StillUploading);
       return;
     }
+
+    submittingRef.current = true;
 
     /**
      * 知识库检索（会话级开关，默认关闭）。
@@ -1923,9 +1944,15 @@ function _Chat() {
         console.error("[Chat] failed to send message", error);
       })
       .finally(() => {
+        submittingRef.current = false;
         setIsLoading(false);
-        // 服务端已经把这次的 token 用量记账，刷新一下配额显示
-        void useAuthStore.getState().refresh();
+        /**
+         * 服务端在响应流结束后才把用量写进 Upstash（fire-and-forget），
+         * 立刻刷新会读到旧值；等 1.2s 再拉一次。
+         */
+        window.setTimeout(() => {
+          void useAuthStore.getState().refresh();
+        }, 1200);
       });
     setAttachImages([]);
     setAttachFiles([]);
@@ -2163,9 +2190,15 @@ function _Chat() {
         );
       })
       .finally(() => {
+        submittingRef.current = false;
         setIsLoading(false);
-        // 服务端已经把这次的 token 用量记账，刷新一下配额显示
-        void useAuthStore.getState().refresh();
+        /**
+         * 服务端在响应流结束后才把用量写进 Upstash（fire-and-forget），
+         * 立刻刷新会读到旧值；等 1.2s 再拉一次。
+         */
+        window.setTimeout(() => {
+          void useAuthStore.getState().refresh();
+        }, 1200);
       });
     // 移动端不自动聚焦：会直接弹出键盘挡住内容
     if (!isMobileScreen) inputRef.current?.focus();
@@ -2399,7 +2432,17 @@ function _Chat() {
     id: string;
     offset: number;
     mode: "top" | "bottom";
+    /** 记一下当时的滚动参数：锚点元素找不到时用它兜底 */
+    scrollTop: number;
+    scrollHeight: number;
   } | null>(null);
+
+  /**
+   * 正在补历史：一次手势/一次短内容补页只补一页。
+   * 以前没有这个锁，滚动事件在阈值附近连发时会连着补好几页 ——
+   * 表现就是「一滚就跳到别的位置」。
+   */
+  const loadingEarlierRef = useRef(false);
 
   const captureScrollAnchor = (dom: HTMLElement, mode: "top" | "bottom") => {
     const items = Array.from(
@@ -2421,6 +2464,8 @@ function _Chat() {
         id: first.dataset.msgId ?? "",
         offset: first.getBoundingClientRect().top,
         mode,
+        scrollTop: dom.scrollTop,
+        scrollHeight: dom.scrollHeight,
       };
       return;
     }
@@ -2434,6 +2479,8 @@ function _Chat() {
       id: last.dataset.msgId ?? "",
       offset: last.getBoundingClientRect().bottom,
       mode,
+      scrollTop: dom.scrollTop,
+      scrollHeight: dom.scrollHeight,
     };
   };
 
@@ -2448,12 +2495,25 @@ function _Chat() {
     const el = Array.from(
       dom.querySelectorAll<HTMLElement>("[data-msg-id]"),
     ).find((node) => node.dataset.msgId === anchor.id);
-    if (!el) return;
 
-    const rect = el.getBoundingClientRect();
-    const current = anchor.mode === "top" ? rect.top : rect.bottom;
-    // 把锚定的那条消息挪回原来的位置
-    dom.scrollTop += current - anchor.offset;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      const current = anchor.mode === "top" ? rect.top : rect.bottom;
+      // 把锚定的那条消息挪回原来的位置
+      dom.scrollTop += current - anchor.offset;
+    } else {
+      /**
+       * 锚点元素没渲染出来（比如刚补的那页被 markdown 撑高、或元素在窗口外）：
+       * 用「内容高度差」兜底 —— 往上补内容时，把新增的高度加回 scrollTop，
+       * 视觉上就还停在原来那条消息上，不会跳到别处。
+       */
+      const delta = dom.scrollHeight - anchor.scrollHeight;
+      if (delta !== 0) {
+        dom.scrollTop = Math.max(0, anchor.scrollTop + delta);
+      }
+    }
+
+    loadingEarlierRef.current = false;
   }, [msgRenderIndex]);
 
   // 装不满一屏时主动往前补历史：这种内容高度下滚动条没有可滚动空间，
@@ -2465,7 +2525,9 @@ function _Chat() {
     // 只要窗口前面还有消息就能往前补，不再要求「整整一页」
     if (!canLoadEarlier(msgRenderIndex)) return;
     if (!isScrollContentShort(dom)) return;
+    if (loadingEarlierRef.current) return;
 
+    loadingEarlierRef.current = true;
     captureScrollAnchor(dom, "top");
     setMsgRenderIndex(prevPageIndex(msgRenderIndex, chatPageSize));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2597,8 +2659,11 @@ function _Chat() {
       });
 
     if (isTouchTopEdge && !isTouchBottomEdge && canLoadPrev) {
-      captureScrollAnchor(e, "top");
-      setMsgRenderIndex(prevPageMsgIndex);
+      if (!loadingEarlierRef.current) {
+        loadingEarlierRef.current = true;
+        captureScrollAnchor(e, "top");
+        setMsgRenderIndex(prevPageMsgIndex);
+      }
     } else if (isTouchBottomEdge && canLoadNext) {
       if (isHitBottom) {
         scrollDomToBottom();
@@ -3620,33 +3685,6 @@ function _Chat() {
                 }}
                 statusOf={(id) => attachStatus[id]}
               />
-
-              {/* 联网搜索开关：默认灰，开启变蓝（DeepSeek /v1/tools/search） */}
-              <div className={styles["web-search-bar"]}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  className={clsx(styles["chat-input-action"], {
-                    [styles["chat-input-action-on"]]: config.webSearchEnabled,
-                  })}
-                  aria-pressed={config.webSearchEnabled === true}
-                  aria-label={Locale.Chat.WebSearch.Title}
-                  title={Locale.Chat.WebSearch.SubTitle}
-                  onClick={() =>
-                    config.update(
-                      (config) =>
-                        (config.webSearchEnabled = !config.webSearchEnabled),
-                    )
-                  }
-                >
-                  <div className={styles["icon"]}>
-                    <GlobeIcon />
-                  </div>
-                  <div className={styles["text"]}>
-                    {Locale.Chat.WebSearch.Title}
-                  </div>
-                </div>
-              </div>
 
               <ChatActions
                 uploadImage={uploadImage}

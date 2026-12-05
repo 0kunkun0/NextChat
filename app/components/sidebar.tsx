@@ -12,6 +12,7 @@ import MaskIcon from "../icons/mask.svg";
 import McpIcon from "../icons/mcp.svg";
 import DragIcon from "../icons/drag.svg";
 import DiscoveryIcon from "../icons/discovery.svg";
+import RealtimeIcon from "../icons/chat.svg";
 import ReloadIcon from "../icons/reload.svg";
 
 import Locale from "../locales";
@@ -27,20 +28,20 @@ import {
   REPO_URL,
 } from "../constant";
 
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { refreshServiceWorkerCache } from "../utils/sw-version";
 import { isIOS, useMobileScreen } from "../utils";
 import dynamic from "next/dynamic";
 import { Selector, showConfirm } from "./ui-lib";
 import clsx from "clsx";
 import { isMcpEnabled } from "../mcp/actions";
+import { useRealtimeChatStore } from "../store/realtime";
+import { useAuthStore } from "../store/auth";
 
 const DISCOVERY = [
   { name: Locale.Plugin.Name, path: Path.Plugins },
   { name: "Stable Diffusion", path: Path.Sd },
   { name: Locale.SearchChat.Page.Title, path: Path.SearchChat },
-  // 账号之间的实时聊天（分享经验 / 发公告），不经过模型
-  { name: Locale.Realtime.Title, path: Path.Realtime },
 ];
 
 const ChatList = dynamic(async () => (await import("./chat-list")).ChatList, {
@@ -233,9 +234,35 @@ export function SideBar(props: { className?: string }) {
   const { onDragStart, shouldNarrow } = useDragSideBar();
   const [showDiscoverySelector, setshowDiscoverySelector] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const config = useAppConfig();
   const chatStore = useChatStore();
   const [mcpEnabled, setMcpEnabled] = useState(false);
+
+  /**
+   * 实时聊天未读：登录后每 20s 问一次；已经在实时聊天页就不用算。
+   * 点侧边栏按钮进页面时会把 lastSeenAt 推到当前时间，红点清零。
+   */
+  const unread = useRealtimeChatStore((state) => state.unread);
+  const username = useAuthStore((state) => state.username);
+  useEffect(() => {
+    if (!username) {
+      useRealtimeChatStore.getState().reset();
+      return;
+    }
+
+    if (location.pathname === Path.Realtime) {
+      useRealtimeChatStore.getState().markSeen();
+      return;
+    }
+
+    void useRealtimeChatStore.getState().pollUnread();
+    const timer = setInterval(
+      () => void useRealtimeChatStore.getState().pollUnread(),
+      20000,
+    );
+    return () => clearInterval(timer);
+  }, [username, location.pathname]);
 
   useEffect(() => {
     // 检查 MCP 是否启用
@@ -284,6 +311,26 @@ export function SideBar(props: { className?: string }) {
               shadow
             />
           )}
+          <div className={styles["sidebar-bar-button-wrap"]}>
+            <IconButton
+              icon={<RealtimeIcon />}
+              text={shouldNarrow ? undefined : Locale.Realtime.Title}
+              className={styles["sidebar-bar-button"]}
+              onClick={() => {
+                useRealtimeChatStore.getState().markSeen();
+                navigate(Path.Realtime, { state: { fromHome: true } });
+              }}
+              shadow
+            />
+            {unread > 0 && (
+              <span
+                className={styles["sidebar-unread-badge"]}
+                aria-label={Locale.Realtime.Unread(unread)}
+              >
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
+          </div>
           <IconButton
             icon={<DiscoveryIcon />}
             text={shouldNarrow ? undefined : Locale.Discovery.Name}

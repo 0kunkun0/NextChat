@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
 
 import Locale from "../locales";
 import { useAuthStore } from "../store/auth";
+import { useRealtimeChatStore } from "../store/realtime";
 import { IconButton } from "./button";
 import { Markdown } from "./markdown";
 import { Modal, showToast } from "./ui-lib";
@@ -14,6 +16,9 @@ import ImageIcon from "../icons/image.svg";
 import SendWhiteIcon from "../icons/send-white.svg";
 import LoadingIcon from "../icons/three-dots.svg";
 import CloseIcon from "../icons/close.svg";
+import LeftIcon from "../icons/left.svg";
+import { useNavigate } from "react-router-dom";
+import { Path } from "../constant";
 
 import styles from "./realtime-chat.module.scss";
 
@@ -82,6 +87,7 @@ export function RealtimeChat(
 ) {
   const auth = useAuthStore();
   const isMobile = useMobileScreen();
+  const navigate = useNavigate();
 
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,6 +102,12 @@ export function RealtimeChat(
   const fileInputRef = useRef<HTMLInputElement>(null);
   const stickToBottomRef = useRef(true);
 
+  /**
+   * 直接打开本页时 auth store 还没完成首次 refresh：
+   * 以前会先闪一句「请先在设置里登录」，部分设备 refresh 慢就一直卡着，
+   * 得点进设置页触发一次刷新才恢复。这里按初始化状态显示 loading。
+   */
+  const authReady = auth.initialized;
   const loggedIn = !!auth.username;
 
   /** 拉一次消息并合并（按 id 去重，按时间排序） */
@@ -132,18 +144,79 @@ export function RealtimeChat(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 登录后才轮询（没登录会一直 401）
+  /**
+   * 登录后开始接收消息：
+   *   1. 优先 SSE（/api/realtime/stream），消息几乎秒到；
+   *   2. SSE 不可用（反代缓冲、断线太频繁）就退回轮询；
+   *   3. 打开页面就标记已读，侧边栏小红点清零。
+   */
   useEffect(() => {
     if (!loggedIn) {
       setLoading(false);
       return;
     }
+
+    useRealtimeChatStore.getState().markSeen();
     void fetchMessages();
-    const timer = setInterval(() => void fetchMessages(), POLL_INTERVAL);
+
+    let source: EventSource | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let failures = 0;
+    let disposed = false;
+
+    const startPolling = () => {
+      if (timer || disposed) return;
+      timer = setInterval(() => void fetchMessages(), POLL_INTERVAL);
+    };
+
+    if (typeof EventSource !== "undefined") {
+      try {
+        source = new EventSource("/api/realtime/stream");
+        source.onmessage = (event) => {
+          failures = 0;
+          try {
+            const data = JSON.parse(event.data);
+            const incoming: RealtimeMessage[] = Array.isArray(data?.messages)
+              ? data.messages
+              : [];
+            if (incoming.length) {
+              setMessages((prev) => {
+                const map = new Map<string, RealtimeMessage>();
+                for (const item of [...prev, ...incoming]) {
+                  if (item?.id) map.set(item.id, item);
+                }
+                return Array.from(map.values()).sort(
+                  (a, b) => a.createdAt - b.createdAt,
+                );
+              });
+              setLoading(false);
+            }
+          } catch {
+            // 忽略半包
+          }
+        };
+        source.onerror = () => {
+          failures += 1;
+          // 连续失败就关掉 SSE，退回轮询（避免一直重连打日志）
+          if (failures >= 3) {
+            source?.close();
+            source = undefined;
+            startPolling();
+          }
+        };
+      } catch {
+        startPolling();
+      }
+    }
+
+    startPolling(); // 兜底：SSE 建立前也能拉一次增量
     const onFocus = () => void fetchMessages();
     window.addEventListener("focus", onFocus);
+
     return () => {
-      clearInterval(timer);
+      disposed = true;
+      source?.close();
+      if (timer) clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
   }, [loggedIn, fetchMessages]);
@@ -247,7 +320,20 @@ export function RealtimeChat(
   return (
     <div className={styles["realtime"]}>
       <div className={styles["realtime-header"]}>
-        <div>
+        <IconButton
+          className={styles["realtime-back"]}
+          icon={<LeftIcon />}
+          text=""
+          aria={Locale.Realtime.Back}
+          onClick={() => {
+            if (props.onClose) {
+              props.onClose();
+              return;
+            }
+            navigate(Path.Home);
+          }}
+        />
+        <div className={styles["realtime-heading"]}>
           <div className={styles["realtime-title"]}>
             {Locale.Realtime.Title}
           </div>
@@ -265,13 +351,13 @@ export function RealtimeChat(
         ref={scrollRef}
         onScroll={onScroll}
       >
-        {loading && (
+        {(!authReady || loading) && (
           <div className={styles["realtime-loading"]}>
             <LoadingIcon />
           </div>
         )}
 
-        {!loading && messages.length === 0 && (
+        {authReady && !loading && messages.length === 0 && (
           <div className={styles["realtime-empty"]}>
             {loggedIn ? Locale.Realtime.Empty : Locale.Realtime.LoginRequired}
           </div>
@@ -293,11 +379,9 @@ export function RealtimeChat(
               )}
 
               <div className={styles["realtime-main"]}>
-                {!mine && (
-                  <div className={styles["realtime-author"]}>
-                    {message.author}
-                  </div>
-                )}
+                <div className={styles["realtime-author"]}>
+                  {message.author}
+                </div>
 
                 <div
                   className={
@@ -356,6 +440,18 @@ export function RealtimeChat(
                   {formatTime(message.createdAt)}
                 </div>
               </div>
+
+              {/* 自己的消息：头像放右侧，和左侧对齐 */}
+              {mine && (
+                <div
+                  className={clsx(
+                    styles["realtime-avatar"],
+                    styles["realtime-avatar-mine"],
+                  )}
+                >
+                  {message.author.slice(0, 1).toUpperCase()}
+                </div>
+              )}
             </div>
           );
         })}

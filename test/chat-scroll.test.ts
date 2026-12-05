@@ -1,5 +1,6 @@
 import {
   CHAT_EDGE_THRESHOLD,
+  CHAT_TOP_LOAD_THRESHOLD,
   canLoadEarlier,
   clampRenderIndex,
   getChatScrollState,
@@ -11,10 +12,10 @@ import {
 const base = { clientHeight: 800, isMobile: false, hasMoreBelow: false };
 
 describe("getChatScrollState", () => {
-  test("is not at the top when scrolled past the edge threshold", () => {
+  test("is not at the top when scrolled past the load threshold", () => {
     const state = getChatScrollState({
       ...base,
-      scrollTop: CHAT_EDGE_THRESHOLD + 1,
+      scrollTop: CHAT_TOP_LOAD_THRESHOLD + 1,
       scrollHeight: 4000,
     });
     expect(state.isTouchTopEdge).toBe(false);
@@ -23,7 +24,7 @@ describe("getChatScrollState", () => {
   test("loads earlier messages slightly before the very top", () => {
     const state = getChatScrollState({
       ...base,
-      scrollTop: CHAT_EDGE_THRESHOLD - 10,
+      scrollTop: CHAT_TOP_LOAD_THRESHOLD - 10,
       scrollHeight: 4000,
     });
     expect(state.isTouchTopEdge).toBe(true);

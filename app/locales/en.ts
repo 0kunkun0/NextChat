@@ -38,6 +38,8 @@ const en: LocaleType = {
     SubTitle: "Share tips and announcements between accounts (no LLM)",
     LoginRequired: "Sign in from Settings to use live chat",
     NotLoggedIn: "Not signed in",
+    Back: "Back",
+    Unread: (count: number) => `${count} unread messages`,
     Empty: "No messages yet — say hello",
     Placeholder: "Say something… (Enter to send, Shift+Enter for newline)",
     Send: "Send",

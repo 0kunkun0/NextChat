@@ -8,6 +8,14 @@
  */
 export const CHAT_EDGE_THRESHOLD = 120;
 
+/**
+ * 顶部懒加载的触发距离。
+ *
+ * 以前和底部共用 120px：要几乎贴到顶才开始加载，用户看到的是“卡一下、
+ * 然后突然多出一大段”。提前到 320px 预取，滚动更顺。
+ */
+export const CHAT_TOP_LOAD_THRESHOLD = 320;
+
 export function getChatScrollState(params: {
   scrollTop: number;
   clientHeight: number;
@@ -20,7 +28,7 @@ export function getChatScrollState(params: {
     params;
   const bottomHeight = scrollTop + clientHeight;
 
-  const isTouchTopEdge = scrollTop <= CHAT_EDGE_THRESHOLD;
+  const isTouchTopEdge = scrollTop <= CHAT_TOP_LOAD_THRESHOLD;
   const isTouchBottomEdge = bottomHeight >= scrollHeight - CHAT_EDGE_THRESHOLD;
 
   const isHitBottom =
