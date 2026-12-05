@@ -1,6 +1,6 @@
 import { DEFAULT_MODELS, ServiceProvider } from "../constant";
 import { LLMModel } from "../client/api";
-import { isDeepSeekModel } from "./deepseek-model";
+import { isDeepSeekModel, normalizeDeepSeekModel } from "./deepseek-model";
 
 const CustomSeq = {
   val: -1000, //To ensure the custom model located at front, start from -1000, refer to constant.ts
@@ -132,7 +132,11 @@ export function collectModelTable(
       const available = !m.startsWith("-");
       const nameConfig =
         m.startsWith("+") || m.startsWith("-") ? m.slice(1) : m;
-      let [name, displayName] = nameConfig.split("=");
+      // 旧模型名（deepseek-chat）归一成当前名字，白名单/列表才对得上
+      const [rawName, rawDisplay] = nameConfig.split("=");
+      const normalizedName = normalizeCustomModelEntry(rawName);
+      let name = normalizedName;
+      let displayName = rawDisplay;
 
       // enable or disable all models
       if (name === "all") {
@@ -278,6 +282,20 @@ export function isGPT4Model(modelName: string): boolean {
  *
  * @returns {boolean} True if the model is not available on any of the specified providers, false otherwise.
  */
+/**
+ * 把 CUSTOM_MODELS 里的条目（`deepseek-chat@DeepSeek` 这种）按当前模型名归一。
+ *
+ * 管理员环境变量里可能还写着旧名字，而模型列表已经改成
+ * `deepseek-flash` / `deepseek-v4-pro`；不归一的话白名单永远匹配不上，
+ * 会报 "you are not allowed to use deepseek-flash model"。
+ */
+function normalizeCustomModelEntry(entry: string): string {
+  const [modelName, providerName] = getModelProvider(entry);
+  if (!isDeepSeekModel(modelName)) return entry;
+  const normalized = normalizeDeepSeekModel(modelName);
+  return providerName ? `${normalized}@${providerName}` : normalized;
+}
+
 export function isModelNotavailableInServer(
   customModels: string,
   modelName: string,

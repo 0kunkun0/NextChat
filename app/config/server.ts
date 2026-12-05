@@ -1,6 +1,7 @@
 import md5 from "spark-md5";
 import { DEFAULT_MODELS, DEFAULT_GA_ID } from "../constant";
 import { isGPT4Model } from "../utils/model";
+import { normalizeDeepSeekModel } from "../utils/deepseek-model";
 
 declare global {
   namespace NodeJS {
@@ -144,6 +145,8 @@ export const getServerSideConfig = () => {
   const disableGPT4 = !!process.env.DISABLE_GPT4;
   let customModels = process.env.CUSTOM_MODELS ?? "";
   let defaultModel = process.env.DEFAULT_MODEL ?? "";
+  // 环境变量里可能还是 deepseek-chat，替换成上游支持的名字
+  if (defaultModel) defaultModel = normalizeDeepSeekModel(defaultModel);
   let visionModels = process.env.VISION_MODELS ?? "";
 
   if (disableGPT4) {

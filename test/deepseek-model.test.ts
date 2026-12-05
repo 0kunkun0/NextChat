@@ -1,3 +1,5 @@
+import { ServiceProvider } from "../app/constant";
+import { isModelNotavailableInServer } from "../app/utils/model";
 import {
   DEEPSEEK_DEFAULT_MODEL,
   DEEPSEEK_MODELS,
@@ -53,5 +55,47 @@ describe("DeepSeek 模型名兼容", () => {
     expect(normalizeDeepSeekModel("")).toBe(DEEPSEEK_DEFAULT_MODEL);
     expect(normalizeDeepSeekModel(undefined)).toBe(DEEPSEEK_DEFAULT_MODEL);
     expect(normalizeDeepSeekModel(null)).toBe(DEEPSEEK_DEFAULT_MODEL);
+  });
+});
+
+describe("CUSTOM_MODELS / DEFAULT_MODEL 兼容旧名字", () => {
+  test("白名单里写 deepseek-chat，也允许 deepseek-flash", () => {
+    // 管理员环境变量还没改的情况：-all,+deepseek-chat@DeepSeek
+    expect(
+      isModelNotavailableInServer(
+        "-all,+deepseek-chat@DeepSeek",
+        "deepseek-flash",
+        ServiceProvider.DeepSeek,
+      ),
+    ).toBe(false);
+
+    // 新名字本身也要放行
+    expect(
+      isModelNotavailableInServer(
+        "-all,+deepseek-flash@DeepSeek",
+        "deepseek-flash",
+        ServiceProvider.DeepSeek,
+      ),
+    ).toBe(false);
+  });
+
+  test("只允许 deepseek-chat 时，deepseek-v4-pro 仍然被拒", () => {
+    expect(
+      isModelNotavailableInServer(
+        "-all,+deepseek-chat@DeepSeek",
+        "deepseek-v4-pro",
+        ServiceProvider.DeepSeek,
+      ),
+    ).toBe(true);
+  });
+
+  test("未列出的模型依然拒绝", () => {
+    expect(
+      isModelNotavailableInServer(
+        "-all,+deepseek-flash@DeepSeek",
+        "gpt-4o",
+        "OpenAI",
+      ),
+    ).toBe(true);
   });
 });
