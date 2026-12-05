@@ -37,7 +37,11 @@ import {
 import Locale, { getLang } from "../locales";
 import { prettyObject } from "../utils/format";
 import { createPersistStore } from "../utils/store";
-import { lastUserId, resolveKnowledgeTarget } from "../utils/knowledge/prompt";
+import {
+  lastUserId,
+  mergeKnowledgeIntoUser,
+  resolveKnowledgeTarget,
+} from "../utils/knowledge/prompt";
 import { PINNED_BUDGET_TOKENS } from "../utils/knowledge/retrieval";
 import { estimateTokenLength } from "../utils/token";
 import { ModelConfig, ModelType, useAppConfig } from "./config";
@@ -1365,12 +1369,21 @@ export const useChatStore = createPersistStore(
           tokenCount += estimateTokenLength(getMessageTextContent(msg));
           reversedRecentMessages.push(msg);
         }
-        // 知识库资料作为 system 消息发送（不写进用户气泡，也不进会话记录）。
-        // 取「本轮要回答的那条用户消息」记下的片段 id，现场从知识库重建文本。
-        const knowledgePrompt = await get().buildKnowledgePrompt(
-          messages,
-          session,
-        );
+        /**
+         * 知识库资料的注入位置，两种模式（设置 → 知识库里切换）：
+         *   - system（默认）：单独一条 system 消息，不写进用户气泡；
+         *   - user：拼到本轮用户消息正文最前面 —— 有些模型对 system 里的长资料
+         *     不敏感，放进用户消息里更容易“看见”。
+         */
+        const injectMode: "system" | "user" =
+          useAppConfig.getState().knowledgeInjectMode === "user"
+            ? "user"
+            : "system";
+
+        const knowledgePrompt =
+          injectMode === "user"
+            ? []
+            : await get().buildKnowledgePrompt(messages, session);
 
         // concat all messages
         const recentMessages = [
@@ -1380,6 +1393,22 @@ export const useChatStore = createPersistStore(
           ...contextPrompts,
           ...reversedRecentMessages.reverse(),
         ];
+
+        if (injectMode === "user") {
+          const block = await get().buildKnowledgeBlock(messages, session);
+          if (block) {
+            const wrapped = `${Locale.Chat.Knowledge.UserHeader}\n\n${block}`;
+            // 找到本轮要回答的那条用户消息（最后一条 user），把资料拼进去
+            for (let i = recentMessages.length - 1; i >= 0; i -= 1) {
+              if (recentMessages[i].role !== "user") continue;
+              Object.assign(
+                recentMessages[i],
+                mergeKnowledgeIntoUser(recentMessages[i], wrapped),
+              );
+              break;
+            }
+          }
+        }
 
         return recentMessages;
       },
@@ -1402,13 +1431,31 @@ export const useChatStore = createPersistStore(
         messages: ChatMessage[],
         session: ChatSession,
       ) {
-        if (session.knowledge?.enabled === false) return [];
+        const block = await get().buildKnowledgeBlock(messages, session);
+        if (!block) return [];
+        return [
+          createMessage({
+            role: "system",
+            content: `${Locale.Chat.Knowledge.SystemHeader}${block}`,
+          }),
+        ];
+      },
+
+      /**
+       * 取本轮要注入的知识库文本（不含位置包装），顺带把「实际注入了哪几节」
+       * 写回这条用户消息。system / user 两种模式共用。
+       */
+      async buildKnowledgeBlock(
+        messages: ChatMessage[],
+        session: ChatSession,
+      ): Promise<string> {
+        if (session.knowledge?.enabled === false) return "";
 
         const target = resolveKnowledgeTarget({
           pinned: session.knowledge?.sectionIds,
           messages,
         });
-        if (target.mode === "none") return [];
+        if (target.mode === "none") return "";
 
         try {
           // 动态 import：store/chat 与 locales 等模块存在循环依赖，
@@ -1428,7 +1475,7 @@ export const useChatStore = createPersistStore(
                   budgetTokens: PINNED_BUDGET_TOKENS,
                 });
 
-          if (result.hits.length === 0) return [];
+          if (result.hits.length === 0) return "";
 
           // 把「实际注入了哪几节」写回这条用户消息：
           // 界面上的标记、之后的重新生成都以它为准，避免显示与事实不一致
@@ -1448,15 +1495,10 @@ export const useChatStore = createPersistStore(
             });
           }
 
-          return [
-            createMessage({
-              role: "system",
-              content: `${Locale.Chat.Knowledge.SystemHeader}\n\n${result.text}`,
-            }),
-          ];
+          return result.text;
         } catch (e) {
-          console.warn("[Knowledge] build system prompt failed", e);
-          return [];
+          console.warn("[Knowledge] build knowledge block failed", e);
+          return "";
         }
       },
 

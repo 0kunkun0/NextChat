@@ -86,6 +86,34 @@ export function lastUserId(messages: MessageLike[]): string | undefined {
   return undefined;
 }
 
+/**
+ * 把知识库资料并进一条 user 消息的正文。
+ *
+ * 为什么需要：有些模型/网关对 system 里的长资料不敏感（用户反馈"更长的直接
+ * 装傻看不到"），把资料放进用户消息里，模型更容易当成本轮输入处理。
+ *
+ * content 可能是字符串，也可能是多模态数组（图片附件），两种都要支持。
+ */
+export function mergeKnowledgeIntoUser<T extends { content: any }>(
+  message: T,
+  block: string,
+): T {
+  if (!block) return message;
+
+  if (typeof message.content === "string") {
+    return { ...message, content: `${block}\n\n---\n\n${message.content}` };
+  }
+
+  if (Array.isArray(message.content)) {
+    return {
+      ...message,
+      content: [{ type: "text", text: block }, ...message.content],
+    };
+  }
+
+  return { ...message, content: block };
+}
+
 function textOf(content: any): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";

@@ -116,6 +116,13 @@ export const DEFAULT_CONFIG = {
   /** 侧边栏顶部的「面具」入口（默认显示；用的人少可以关掉） */
   showSidebarMask: true,
 
+  /**
+   * 知识库资料注入到哪里：
+   *   - "system"：单独一条 system 消息（默认，不会污染用户气泡）
+   *   - "user"：拼到本轮用户消息正文最前面（有些模型对 system 里的长资料不敏感）
+   */
+  knowledgeInjectMode: "system" as "system" | "user",
+
   disablePromptHint: false,
 
   dontShowMaskSplashScreen: true, // dont show splash screen when create chat

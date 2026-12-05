@@ -9,7 +9,8 @@ import {
   stripDocReferences,
 } from "../utils/knowledge/affected";
 import { IconButton } from "./button";
-import { List, ListItem, showConfirm, showToast } from "./ui-lib";
+import { List, ListItem, Select, showConfirm, showToast } from "./ui-lib";
+import { useAppConfig } from "../store";
 import AddIcon from "../icons/add.svg";
 import DeleteIcon from "../icons/delete.svg";
 import UploadIcon from "../icons/upload.svg";
@@ -24,6 +25,7 @@ import DownloadIcon from "../icons/download.svg";
 export function KnowledgeSettingsSection() {
   const store = useKnowledgeStore();
   const chatStore = useChatStore();
+  const appConfig = useAppConfig();
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -146,6 +148,28 @@ export function KnowledgeSettingsSection() {
             void handleFiles(files);
           }}
         />
+      </ListItem>
+
+      <ListItem
+        title={Locale.Settings.Knowledge.InjectMode.Title}
+        subTitle={Locale.Settings.Knowledge.InjectMode.SubTitle}
+      >
+        <Select
+          value={appConfig.knowledgeInjectMode ?? "system"}
+          onChange={(e) => {
+            const value = e.currentTarget.value === "user" ? "user" : "system";
+            useAppConfig.getState().update((config) => {
+              config.knowledgeInjectMode = value;
+            });
+          }}
+        >
+          <option value="system">
+            {Locale.Settings.Knowledge.InjectMode.System}
+          </option>
+          <option value="user">
+            {Locale.Settings.Knowledge.InjectMode.User}
+          </option>
+        </Select>
       </ListItem>
 
       {store.docs.map((doc) => (

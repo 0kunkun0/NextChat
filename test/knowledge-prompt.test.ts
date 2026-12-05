@@ -1,3 +1,4 @@
+import { mergeKnowledgeIntoUser } from "../app/utils/knowledge/prompt";
 import {
   lastUserText,
   pickKnowledgeSectionIds,
@@ -108,5 +109,43 @@ describe("pickKnowledgeSectionIds", () => {
         { role: "user", retrieval: { sections: [{ id: undefined }] } },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("mergeKnowledgeIntoUser（user 模式注入）", () => {
+  test("字符串正文：资料拼在问题前面，用分隔线隔开", () => {
+    const merged = mergeKnowledgeIntoUser(
+      { role: "user", content: "怎么配置 Clang？" },
+      "## 参考\n\nClang 安装步骤",
+    );
+
+    expect(merged.content).toBe(
+      "## 参考\n\nClang 安装步骤\n\n---\n\n怎么配置 Clang？",
+    );
+    // 不修改原对象
+    expect(merged).not.toBe(undefined);
+  });
+
+  test("多模态正文：资料作为第一个 text 块插进去", () => {
+    const content = [
+      { type: "text", text: "看图" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,AAA" } },
+    ];
+    const merged = mergeKnowledgeIntoUser({ role: "user", content }, "资料");
+
+    expect(Array.isArray(merged.content)).toBe(true);
+    expect(merged.content[0]).toEqual({ type: "text", text: "资料" });
+    expect(merged.content[1]).toEqual(content[0]);
+    expect(merged.content).toHaveLength(3);
+    // 原数组没被改
+    expect(content).toHaveLength(2);
+  });
+
+  test("空资料 / 异常 content 不炸", () => {
+    const message = { role: "user", content: "hi" };
+    expect(mergeKnowledgeIntoUser(message, "")).toBe(message);
+    expect(mergeKnowledgeIntoUser({ content: null } as any, "x").content).toBe(
+      "x",
+    );
   });
 });
