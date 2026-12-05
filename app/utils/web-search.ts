@@ -105,6 +105,17 @@ export function buildWebSearchPrompt(
   ].join("\n");
 }
 
+/** 只保留展示用的字段（标题 / 链接 / 站点），避免长摘要进会话 */
+export function toSourceSummary(
+  sources: WebSearchSource[],
+): Array<{ title: string; url: string; siteName?: string }> {
+  return sources.map((source) => ({
+    title: source.title,
+    url: source.url,
+    ...(source.siteName ? { siteName: source.siteName } : {}),
+  }));
+}
+
 /** 搜索失败时给用户看的提示（不打断发送） */
 export function webSearchFailureMessage(error: unknown): string {
   const message = (error as Error)?.message ?? String(error ?? "");

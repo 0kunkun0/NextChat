@@ -62,6 +62,7 @@ const en: LocaleType = {
       SubTitle:
         "Search the web first and answer with the results (DeepSeek search API)",
       Found: (count: number) => `Searched the web: ${count} results`,
+      Searched: (count: number) => `Found ${count} web pages`,
     },
     Quota: {
       Blocked: (used: number, limit: number, resetAt: string) =>

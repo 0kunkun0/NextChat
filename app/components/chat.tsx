@@ -82,6 +82,7 @@ import { showKnowledgePreview } from "./knowledge-preview";
 import { showKnowledgeSectionPicker } from "./knowledge-picker";
 import { showMessageEdit } from "./message-edit";
 import { KnowledgeBadge } from "./knowledge-badge";
+import { WebSearchBadge } from "./web-search-badge";
 import { uploadSessionNow } from "../utils/upload-one";
 // 误删兜底暂时关闭（见 _Chat 里的说明）。需要时再放开：
 // import { attachInputDiagnostics } from "../utils/input-diag";
@@ -1857,7 +1858,10 @@ function _Chat() {
         if (session.knowledge?.debugPreview) {
           // 预览要等用户点确定；取消就什么都不做
           const ok = await showKnowledgePreview(result);
-          if (!ok) return;
+          if (!ok) {
+            submittingRef.current = false;
+            return;
+          }
         } else if (result.debug?.reason === "no-docs") {
           // 没开调试预览时，至少提示“库里还没东西”，否则用户只会觉得检索坏了
           showToast(Locale.Chat.Knowledge.EmptyNoDocs);
@@ -1898,6 +1902,7 @@ function _Chat() {
             : "-",
         ),
       );
+      submittingRef.current = false;
       return;
     }
 
@@ -1908,6 +1913,12 @@ function _Chat() {
      * 搜索失败不阻断发送 —— 只是退化成普通对话，并提示一句。
      */
     let webSearchPrompt: string | undefined;
+    let webSearchSources:
+      | {
+          query: string;
+          sources: Array<{ title: string; url: string; siteName?: string }>;
+        }
+      | undefined;
     if (config.webSearchEnabled && userInput.trim()) {
       try {
         const res = await fetch("/api/search", {
@@ -1921,6 +1932,15 @@ function _Chat() {
           showToast(webSearchFailureMessage(data?.error ?? res.status));
         } else {
           webSearchPrompt = buildWebSearchPrompt(userInput, data.results);
+          // 只留展示用的字段，别把长摘要存进会话
+          webSearchSources = {
+            query: userInput.slice(0, 128),
+            sources: (data.results as Array<any>).map((item) => ({
+              title: String(item.title ?? ""),
+              url: String(item.url ?? ""),
+              ...(item.siteName ? { siteName: String(item.siteName) } : {}),
+            })),
+          };
           showToast(Locale.Chat.WebSearch.Found(data.results.length));
         }
       } catch (e) {
@@ -3606,6 +3626,12 @@ function _Chat() {
                                   pinnedIds={session.knowledge?.sectionIds}
                                 />
                               )}
+                            {/* 联网搜索来源：点开看这次回答参考了哪些网页 */}
+                            {!isUser && message.webSearch?.sources?.length ? (
+                              <WebSearchBadge
+                                sources={message.webSearch.sources}
+                              />
+                            ) : null}
                           </div>
                           {message?.audio_url && (
                             <div className={styles["chat-message-audio"]}>

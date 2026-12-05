@@ -1250,3 +1250,78 @@ pre {
     border-radius: 0;
   }
 }
+
+/* ------------------------- 联网搜索来源标签 ------------------------- */
+.web-search-badge {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.web-search-badge-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: var(--border-in-light);
+  background: transparent;
+  color: var(--black);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  opacity: 0.8;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.web-search-badge-toggle:hover {
+  opacity: 1;
+  background: var(--hover-color);
+}
+
+.web-search-badge-arrow {
+  font-size: 9px;
+  opacity: 0.6;
+}
+
+.web-search-badge-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: var(--border-in-light);
+}
+
+.web-search-badge-item {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  color: var(--black);
+  opacity: 0.85;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.web-search-badge-item:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+.web-search-badge-index {
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+
+.web-search-badge-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.web-search-badge-site {
+  flex-shrink: 0;
+  opacity: 0.5;
+  font-size: 11px;
+}

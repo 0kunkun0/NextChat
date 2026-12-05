@@ -132,6 +132,15 @@ export type ChatMessage = RequestMessage & {
     }>;
     tokens: number;
   };
+  /**
+   * 这条回复用到的联网搜索来源。
+   * 只存标题 / 链接 / 站点，不存长摘要（避免会话体积膨胀），
+   * 界面上显示成「已搜索到 N 个网页」的折叠标签。
+   */
+  webSearch?: {
+    query: string;
+    sources: Array<{ title: string; url: string; siteName?: string }>;
+  };
 };
 
 /** 一条消息上挂的附件（图片或文件） */
@@ -644,6 +653,11 @@ export const useChatStore = createPersistStore(
         },
         /** 联网搜索结果的 system 提示词（已拼好，不写进会话记录） */
         webSearchPrompt?: string,
+        /** 联网搜索的来源（只用于界面展示，不发给模型） */
+        webSearchSources?: {
+          query: string;
+          sources: Array<{ title: string; url: string; siteName?: string }>;
+        },
       ) {
         const session = get().currentSession();
         const modelConfig = session.mask.modelConfig;
@@ -749,6 +763,14 @@ export const useChatStore = createPersistStore(
           role: "assistant",
           streaming: true,
           model: modelConfig.model,
+          ...(webSearchSources && webSearchSources.sources.length
+            ? {
+                webSearch: {
+                  query: webSearchSources.query,
+                  sources: webSearchSources.sources.slice(0, 10),
+                },
+              }
+            : {}),
         });
 
         insertReply(botMessage);

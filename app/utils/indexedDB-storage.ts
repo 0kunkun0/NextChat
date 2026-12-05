@@ -1,8 +1,27 @@
 import { StateStorage } from "zustand/middleware";
 import { get, set, del, clear } from "idb-keyval";
-import { safeLocalStorage } from "@/app/utils";
+/**
+ * 这里不 import `@/app/utils` 的 safeLocalStorage：
+ *   persist-storage → indexedDB-storage → app/utils → … → store → persist-storage
+ * 会形成初始化环（测试里表现为 `Cannot access 'persistStorage' before initialization`）。
+ * 本地实现一个最小版本，把这个边断掉。
+ */
+const localStorage = (() => {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch (e) {
+    console.warn("localStorage is not available:", e);
+  }
 
-const localStorage = safeLocalStorage();
+  return {
+    getItem: (_key: string) => null,
+    setItem: (_key: string, _value: string) => undefined,
+    removeItem: (_key: string) => undefined,
+    clear: () => undefined,
+  };
+})();
 
 /** 写盘合并窗口：流式输出时每秒会触发几十次 set，没必要每次都整包写 */
 const WRITE_DELAY = 500;

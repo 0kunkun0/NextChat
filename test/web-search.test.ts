@@ -1,6 +1,7 @@
 import {
   buildWebSearchPrompt,
   normalizeSearchResults,
+  toSourceSummary,
   webSearchFailureMessage,
 } from "../app/utils/web-search";
 
@@ -108,5 +109,29 @@ describe("webSearchFailureMessage", () => {
 
   test("其它错误保留原因", () => {
     expect(webSearchFailureMessage("upstream-500")).toContain("upstream-500");
+  });
+});
+
+describe("toSourceSummary（消息上的来源标签只存精简字段）", () => {
+  test("只保留 title / url / siteName，丢掉长摘要", () => {
+    const summary = toSourceSummary([
+      {
+        title: "标题一",
+        url: "https://a.b/1",
+        snippet: "短摘要",
+        summary: "很长的摘要".repeat(100),
+        siteName: "站点一",
+        date: "2026-01-01",
+        score: 2,
+      },
+      { title: "", url: "https://a.b/2", snippet: "", summary: "" },
+    ]);
+
+    expect(summary).toEqual([
+      { title: "标题一", url: "https://a.b/1", siteName: "站点一" },
+      { title: "", url: "https://a.b/2" },
+    ]);
+    // 不能把长摘要带进会话
+    expect(JSON.stringify(summary)).not.toContain("很长的摘要");
   });
 });

@@ -58,6 +58,7 @@ const cn = {
       Title: "联网搜索",
       SubTitle: "开启后会先搜索网页，用搜索结果回答问题（DeepSeek 搜索 API）",
       Found: (count: number) => `已联网搜索到 ${count} 条结果`,
+      Searched: (count: number) => `已搜索到 ${count} 个网页`,
     },
     Quota: {
       Blocked: (used: number, limit: number, resetAt: string) =>
