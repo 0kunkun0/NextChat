@@ -5,6 +5,7 @@ import {
   redisCommand,
   REALTIME_LIST_KEY,
   resolveRealtimeUser,
+  stripInlineImages,
 } from "@/app/utils/server/realtime";
 
 export const runtime = "nodejs";
@@ -56,6 +57,8 @@ export async function GET(req: NextRequest) {
             ? (raw as unknown[])
                 .map(parseRealtimeMessage)
                 .filter((item): item is NonNullable<typeof item> => !!item)
+                // 图片 base64 不跟着推，客户端按需去取
+                .map(stripInlineImages)
             : [];
           send({ messages });
         } catch (e) {

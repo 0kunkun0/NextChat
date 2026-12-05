@@ -47,6 +47,8 @@ type RealtimeMessage = {
   images?: string[];
   files?: RealtimeFile[];
   createdAt: number;
+  /** 老消息里被列表接口剥掉的内联图片数量（按需再取） */
+  hiddenImages?: number;
 };
 
 /** 轮询间隔：2.5s，够“实时”又不至于把 Upstash 打爆 */
@@ -100,6 +102,13 @@ export function RealtimeChat(
   const [images, setImages] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [rawMessage, setRawMessage] = useState<RealtimeMessage | null>(null);
+  /** 还有没有更早的消息（往上滚继续加载） */
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  /** 老消息里被剥掉的内联图片：id → data URL 列表 */
+  const [legacyImages, setLegacyImages] = useState<Record<string, string[]>>(
+    {},
+  );
   /** 未登录时展示的管理员公告（最后一条 admin 消息） */
   const [announcement, setAnnouncement] = useState<RealtimeMessage | null>(
     null,
@@ -118,10 +127,48 @@ export function RealtimeChat(
   const authReady = auth.initialized;
   const loggedIn = !!auth.username;
 
-  /** 拉一次消息并合并（按 id 去重，按时间排序） */
+  /**
+   * 老消息（历史数据）里被列表接口剥掉的图片：按 id 批量取回来。
+   * 一次最多 20 条，这里按 5 条一批，避免拖慢首屏。
+   */
+  const legacyFetchedRef = useRef<Set<string>>(new Set());
+  const loadLegacyImages = useCallback(async (list: RealtimeMessage[]) => {
+    const pending = list
+      .filter(
+        (item) =>
+          (item.hiddenImages ?? 0) > 0 &&
+          !legacyFetchedRef.current.has(item.id),
+      )
+      .map((item) => item.id)
+      .slice(0, 15);
+    if (pending.length === 0) return;
+
+    for (let i = 0; i < pending.length; i += 5) {
+      const batch = pending.slice(i, i + 5);
+      batch.forEach((id) => legacyFetchedRef.current.add(id));
+      try {
+        const res = await fetch(
+          `/api/realtime/attachments?ids=${batch.join(",")}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => null);
+        if (data?.images && typeof data.images === "object") {
+          setLegacyImages((prev) => ({ ...prev, ...data.images }));
+        }
+      } catch {
+        // 取不到就先不显示，用户下次进来还会再试
+      }
+    }
+  }, []);
+
+  /** 只在第一次拉取时用响应里的 hasMore（轮询会重复算错） */
+  const hasLoadedOnceRef = useRef(false);
+
+  /** 首屏 / 刷新：只拉最近 15 条（不含图片 base64） */
   const fetchMessages = useCallback(async () => {
     try {
-      const res = await fetch("/api/realtime?limit=100", { cache: "no-store" });
+      const res = await fetch("/api/realtime?limit=15", { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) setLoading(false);
         return;
@@ -130,6 +177,10 @@ export function RealtimeChat(
       const incoming: RealtimeMessage[] = Array.isArray(data?.messages)
         ? data.messages
         : [];
+      if (!hasLoadedOnceRef.current) {
+        hasLoadedOnceRef.current = true;
+        setHasMore(data?.hasMore === true);
+      }
 
       setMessages((prev) => {
         const map = new Map<string, RealtimeMessage>();
@@ -140,12 +191,64 @@ export function RealtimeChat(
           (a, b) => a.createdAt - b.createdAt,
         );
       });
+
+      void loadLegacyImages(incoming);
     } catch (e) {
       console.warn("[Realtime] poll failed", e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadLegacyImages]);
+
+  /**
+   * 往上滚到顶：再拉 15 条更早的，并保持当前阅读位置不跳。
+   */
+  const loadOlder = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    const oldest = messages[0];
+    if (!oldest) return;
+
+    setLoadingMore(true);
+    const dom = scrollRef.current;
+    const prevHeight = dom?.scrollHeight ?? 0;
+
+    try {
+      const res = await fetch(
+        `/api/realtime?limit=15&before=${oldest.createdAt}`,
+        { cache: "no-store" },
+      );
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const incoming: RealtimeMessage[] = Array.isArray(data?.messages)
+        ? data.messages
+        : [];
+      setHasMore(data?.hasMore === true);
+
+      if (incoming.length > 0) {
+        setMessages((prev) => {
+          const map = new Map<string, RealtimeMessage>();
+          for (const item of [...incoming, ...prev]) {
+            if (item?.id) map.set(item.id, item);
+          }
+          return Array.from(map.values()).sort(
+            (a, b) => a.createdAt - b.createdAt,
+          );
+        });
+        void loadLegacyImages(incoming);
+
+        // 撑住滚动位置：新内容插在前面，不要看到跳动
+        requestAnimationFrame(() => {
+          const node = scrollRef.current;
+          if (!node) return;
+          node.scrollTop += node.scrollHeight - prevHeight;
+        });
+      }
+    } catch (e) {
+      console.warn("[Realtime] load older failed", e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [hasMore, loadingMore, loadLegacyImages, messages]);
 
   useEffect(() => {
     void auth.refresh();
@@ -228,6 +331,8 @@ export function RealtimeChat(
                   (a, b) => a.createdAt - b.createdAt,
                 );
               });
+              // 老消息的内联图片按需取回来
+              void loadLegacyImages(incoming);
               setLoading(false);
             }
           } catch {
@@ -272,6 +377,9 @@ export function RealtimeChat(
     if (!dom) return;
     stickToBottomRef.current =
       dom.scrollHeight - dom.scrollTop - dom.clientHeight < 80;
+
+    // 滚到顶部附近：加载更早的消息
+    if (dom.scrollTop < 60) void loadOlder();
   };
 
   const pickImages = async (picked: FileList | null) => {
@@ -491,13 +599,37 @@ export function RealtimeChat(
                       .pending && styles["realtime-sending"],
                   )}
                 >
-                  {message.images?.length ? (
-                    <div className={styles["realtime-images"]}>
-                      {message.images.map((src, index) => (
-                        <img key={index} src={src} alt="image" />
-                      ))}
-                    </div>
-                  ) : null}
+                  {(() => {
+                    // 新消息：URL（浏览器懒加载）；老消息：内联 base64 需按批取回来
+                    const imageList = message.images?.length
+                      ? message.images
+                      : legacyImages[message.id] ?? [];
+                    const hidden =
+                      imageList.length === 0 && (message.hiddenImages ?? 0) > 0;
+
+                    if (imageList.length === 0 && !hidden) return null;
+
+                    return (
+                      <div className={styles["realtime-images"]}>
+                        {imageList.map((src, index) => (
+                          <img
+                            key={index}
+                            src={src}
+                            alt="image"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        ))}
+                        {hidden ? (
+                          <span
+                            className={styles["realtime-image-placeholder"]}
+                          >
+                            {Locale.Realtime.LoadingImages}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })()}
 
                   {message.content ? (
                     <Markdown

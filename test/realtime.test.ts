@@ -4,6 +4,8 @@ import {
   parseCleanupMinutes,
   parseRealtimeMessage,
   partitionByAge,
+  stripInlineImages,
+  takeMessagesBefore,
   trimMessages,
   MAX_CONTENT_CHARS,
 } from "../app/utils/server/realtime";
@@ -120,5 +122,69 @@ describe("实时聊天清理", () => {
     const { keep, remove } = partitionByAge(messages, 10, now);
     expect(remove.map((m) => m.id)).toEqual(["old"]);
     expect(keep.map((m) => m.id)).toEqual(["edge", "new"]);
+  });
+});
+
+describe("stripInlineImages / takeMessagesBefore（首屏轻量加载）", () => {
+  const message = (id: string, createdAt: number, images: string[] = []) =>
+    ({
+      id,
+      author: "alice",
+      content: id,
+      images,
+      createdAt,
+    }) as any;
+
+  test("老消息的内联 base64 图片被剥掉，只留数量", () => {
+    const withInline = stripInlineImages(
+      message("a", 1, [
+        "data:image/png;base64,AAA",
+        "data:image/png;base64,BBB",
+      ]),
+    );
+    expect(withInline.images).toEqual([]);
+    expect(withInline.hiddenImages).toBe(2);
+
+    // 新消息的 URL 要保留（浏览器自己懒加载）
+    const withUrl = stripInlineImages(
+      message("b", 2, ["/api/realtime/image/xxx"]),
+    );
+    expect(withUrl.images).toEqual(["/api/realtime/image/xxx"]);
+    expect(withUrl.hiddenImages).toBeUndefined();
+  });
+
+  test("混合情况：URL 保留，base64 计数", () => {
+    const result = stripInlineImages(
+      message("c", 3, ["/api/realtime/image/x", "data:image/png;base64,AAA"]),
+    );
+    expect(result.images).toEqual(["/api/realtime/image/x"]);
+    expect(result.hiddenImages).toBe(1);
+  });
+
+  test("没有图片时原样返回（不复制对象）", () => {
+    const original = message("d", 4);
+    expect(stripInlineImages(original)).toBe(original);
+  });
+
+  test("takeMessagesBefore：首屏取最新 N 条，分页取更早的", () => {
+    const list = [1, 2, 3, 4, 5, 6].map((n) => message(`m${n}`, n));
+
+    expect(takeMessagesBefore(list, null, 3).map((m) => m.id)).toEqual([
+      "m4",
+      "m5",
+      "m6",
+    ]);
+
+    // before=4：只要比 4 早的，取最近 3 条
+    expect(takeMessagesBefore(list, 4, 3).map((m) => m.id)).toEqual([
+      "m1",
+      "m2",
+      "m3",
+    ]);
+
+    // 不够时给多少算多少
+    expect(takeMessagesBefore(list, 2, 3).map((m) => m.id)).toEqual(["m1"]);
+    // 空列表
+    expect(takeMessagesBefore([], null, 15)).toEqual([]);
   });
 });

@@ -36,12 +36,83 @@ export type RealtimeMessage = {
   author: string;
   /** 文本内容（Markdown） */
   content: string;
-  /** 内联图片（data URL，体积小才允许） */
+  /**
+   * 图片：新消息存的是 `/api/realtime/image/<id>` 这种 URL（base64 在单独的 key 里），
+   * 老消息可能还是内联的 data URL。
+   */
   images?: string[];
   /** 文件附件（内容另存 key） */
   files?: RealtimeFile[];
   createdAt: number;
+  /** 列表接口里被剥掉的内联图片数量（客户端之后再单独取） */
+  hiddenImages?: number;
 };
+
+export const REALTIME_IMAGE_PREFIX = "nextchat-rt-image";
+
+export function realtimeImageKey(id: string): string {
+  return `${REALTIME_IMAGE_PREFIX}:${id}`;
+}
+
+/**
+ * 把内联 data URL 图片拆成独立 key，返回可直接渲染的 URL 列表。
+ *
+ * 以前图片 base64 直接塞在消息 JSON 里：拉 100 条历史动辄几 MB，
+ * 手机弱网首屏要卡好几秒。现在列表里只有 URL，浏览器自己懒加载。
+ */
+export async function storeRealtimeImages(images: unknown): Promise<string[]> {
+  if (!Array.isArray(images)) return [];
+
+  const urls: string[] = [];
+  for (const item of images) {
+    if (typeof item !== "string" || !item.startsWith("data:")) {
+      // 已经是 URL 的直接保留
+      if (typeof item === "string" && item.startsWith("/")) urls.push(item);
+      continue;
+    }
+    const id = newAttachmentId();
+    await redisCommand(["SET", realtimeImageKey(id), item]);
+    urls.push(`/api/realtime/image/${id}`);
+  }
+  return urls;
+}
+
+export async function readRealtimeImage(id: string): Promise<string | null> {
+  const value = await redisCommand(["GET", realtimeImageKey(id)]);
+  return typeof value === "string" && value.startsWith("data:") ? value : null;
+}
+
+/**
+ * 列表响应里剥掉老消息的内联图片（只留数量），避免首屏传输几 MB。
+ */
+export function stripInlineImages(message: RealtimeMessage): RealtimeMessage {
+  const images = message.images ?? [];
+  const inline = images.filter((item) => item.startsWith("data:"));
+  if (inline.length === 0) return message;
+
+  const keep = images.filter((item) => !item.startsWith("data:"));
+  return {
+    ...message,
+    images: keep,
+    hiddenImages: (message.hiddenImages ?? 0) + inline.length,
+  };
+}
+
+/**
+ * 取「比 before 更早的最近 limit 条」（messages 需按时间升序）。
+ * before 为空表示取最新的。
+ */
+export function takeMessagesBefore(
+  messages: RealtimeMessage[],
+  before: number | null,
+  limit: number,
+): RealtimeMessage[] {
+  const filtered =
+    before === null
+      ? messages
+      : messages.filter((message) => message.createdAt < before);
+  return filtered.slice(Math.max(0, filtered.length - limit));
+}
 
 export type RealtimeAuth = { username: string };
 

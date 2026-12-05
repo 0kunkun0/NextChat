@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
   buildRealtimeMessage,
-  mergeRealtimeMessages,
+  listRealtimeMessages,
   newAttachmentId,
-  parseRealtimeMessage,
+  storeRealtimeImages,
+  stripInlineImages,
+  takeMessagesBefore,
   realtimeFileKey,
   redisCommand,
   redisPipeline,
@@ -31,24 +33,35 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "login-required" }, { status: 401 });
   }
 
+  /**
+   * 首屏只给 15 条，并且**不带图片 base64**：
+   * 以前 limit=100 把整段历史（含图片）一起发，弱网下要等好几秒。
+   * 往上滚的时候带 before=<最早一条的 createdAt> 再要 15 条。
+   */
   const requested = Number(req.nextUrl.searchParams.get("limit"));
   const limit = Math.min(
     REALTIME_MAX_MESSAGES,
-    Math.max(1, Number.isFinite(requested) ? Math.floor(requested) : 80),
+    Math.max(1, Number.isFinite(requested) ? Math.floor(requested) : 15),
   );
+  const beforeParam = req.nextUrl.searchParams.get("before");
+  const before = beforeParam ? Number(beforeParam) : NaN;
+  const beforeTs = Number.isFinite(before) && before > 0 ? before : null;
 
   try {
-    // LPUSH 进来的顺序是「最新在前」，读出来翻转成时间升序
-    const raw = await redisCommand(["LRANGE", REALTIME_LIST_KEY, 0, limit - 1]);
-    const messages = Array.isArray(raw)
-      ? mergeRealtimeMessages(
-          (raw as unknown[])
-            .map(parseRealtimeMessage)
-            .filter((item): item is NonNullable<typeof item> => !!item),
-        )
-      : [];
+    const all = await listRealtimeMessages(REALTIME_MAX_MESSAGES);
+    const messages = takeMessagesBefore(all, beforeTs, limit)
+      .map(stripInlineImages)
+      .filter(Boolean);
 
-    return NextResponse.json({ messages, username: user.username });
+    return NextResponse.json({
+      messages,
+      username: user.username,
+      hasMore: all.some((message) =>
+        beforeTs === null
+          ? message.createdAt < (messages[0]?.createdAt ?? Infinity)
+          : message.createdAt < (messages[0]?.createdAt ?? beforeTs),
+      ),
+    });
   } catch (e) {
     console.error("[Realtime] failed to read", e);
     return NextResponse.json(
@@ -101,10 +114,13 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // 图片 base64 存到单独 key，消息里只留 URL（列表就轻了）
+    const images = await storeRealtimeImages(body?.images);
+
     const built = buildRealtimeMessage({
       author: user.username,
       content: body?.content,
-      images: body?.images,
+      images,
       files,
     });
 

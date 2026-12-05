@@ -38,6 +38,8 @@ const cn = {
     NotLoggedIn: "未登录",
     Back: "返回",
     Announcement: "管理员公告",
+    LoadingImages: "图片加载中…",
+    LoadOlder: "加载更早的消息",
     Unread: (count: number) => `${count} 条未读消息`,
     Empty: "还没有消息，来说第一句吧",
     Placeholder: "说点什么…（Enter 发送，Shift+Enter 换行）",

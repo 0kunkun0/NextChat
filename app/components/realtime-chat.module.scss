@@ -173,6 +173,13 @@
   margin-bottom: 0;
 }
 
+/* 老消息的图片还在按批取：先占个位 */
+.realtime-image-placeholder {
+  font-size: 11px;
+  opacity: 0.6;
+  align-self: center;
+}
+
 .realtime-images {
   display: flex;
   flex-wrap: wrap;

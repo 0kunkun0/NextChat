@@ -40,6 +40,8 @@ const en: LocaleType = {
     NotLoggedIn: "Not signed in",
     Back: "Back",
     Announcement: "Admin announcement",
+    LoadingImages: "Loading image…",
+    LoadOlder: "Load earlier messages",
     Unread: (count: number) => `${count} unread messages`,
     Empty: "No messages yet — say hello",
     Placeholder: "Say something… (Enter to send, Shift+Enter for newline)",
