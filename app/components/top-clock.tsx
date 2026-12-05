@@ -4,7 +4,7 @@ import { useAppConfig } from "../store";
 import { formatClock } from "../utils/clock";
 
 /**
- * 页面右上角的小时钟：`YY月DD日 星期D HH:MM`。
+ * 页面右上角的小时钟：`MM月DD日 星期D HH:MM`。
  *
  * - 跟随**设备本地时间**（不是服务端时区）；
  * - 固定在右上角、`pointer-events: none`，不挡任何按钮；

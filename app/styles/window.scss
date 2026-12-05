@@ -29,6 +29,18 @@
 
 .window-actions {
   display: inline-flex;
+  align-items: center;
+  /* 整体往下挪一点：右上角有时钟，避免按钮和时间叠在一起 */
+  margin-top: 12px;
+}
+
+/**
+ * 右上角的按钮（分享 / 上传 / 设置 / 关闭…）缩小一点，
+ * 给右上角时钟腾地方（只缩按钮本身，不动 macOS 红绿灯的空占位）。
+ */
+.window-actions > .window-action-button > * {
+  transform: scale(0.82);
+  transform-origin: center;
 }
 
 .window-action-button:not(:first-child) {
