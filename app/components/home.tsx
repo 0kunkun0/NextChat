@@ -13,6 +13,7 @@ import { getCSSVar, useMobileScreen } from "../utils";
 import dynamic from "next/dynamic";
 import { Path, SlotID } from "../constant";
 import { ErrorBoundary } from "./error";
+import { TopClock } from "./top-clock";
 
 import { getISOLang } from "../locales";
 
@@ -347,6 +348,8 @@ export function Home() {
       <Router>
         <Screen />
       </Router>
+      {/* 右上角小时钟：始终显示，跟随设备时间，可在设置里关掉 */}
+      <TopClock />
     </ErrorBoundary>
   );
 }

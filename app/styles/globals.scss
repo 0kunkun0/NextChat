@@ -1325,3 +1325,29 @@ pre {
   opacity: 0.5;
   font-size: 11px;
 }
+
+/* ------------------------- 右上角小时钟 ------------------------- */
+.top-clock {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  right: 12px;
+  z-index: 9;
+  pointer-events: none;
+  user-select: none;
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--black);
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .top-clock {
+    top: calc(env(safe-area-inset-top, 0px) + 4px);
+    right: 8px;
+    font-size: 10px;
+    opacity: 0.5;
+  }
+}

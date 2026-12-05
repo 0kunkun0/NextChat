@@ -128,6 +128,28 @@ export function parseTzOffset(input: unknown): number | null {
   return normalizeTzOffset(sign * (hours * 60 + minutes));
 }
 
+/**
+ * 按给定时区偏移格式化时间，用于「登录记录」这类服务端输出。
+ *
+ * 不用 toLocaleString()：那取决于**服务器进程的时区**（Docker 里是 UTC），
+ * 于是傍晚登录会显示成中午 12 点。这里显式用偏移量算。
+ */
+export function formatTimeInTz(
+  at: number,
+  offsetMinutes = DEFAULT_TZ_OFFSET_MINUTES,
+): string {
+  const date = new Date(at + offsetMinutes * 60 * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return [
+    `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(
+      date.getUTCDate(),
+    )}`,
+    `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(
+      date.getUTCSeconds(),
+    )}`,
+  ].join(" ");
+}
+
 /** 分钟 → `+08:00` */
 export function formatTzOffset(offsetMinutes: number): string {
   const sign = offsetMinutes < 0 ? "-" : "+";

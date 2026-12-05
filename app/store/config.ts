@@ -80,7 +80,7 @@ export const DEFAULT_CONFIG = {
   // 首帧就用 localStorage 里的值，避免刷新时“先非全屏、再跳成全屏”
   tightBorder: readTightBorderSync() ?? !!config?.isApp,
   sendPreviewBubble: true,
-  enableAutoGenerateTitle: true,
+  enableAutoGenerateTitle: false,
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
 
   enableArtifacts: true, // show artifacts config
@@ -96,19 +96,22 @@ export const DEFAULT_CONFIG = {
   webSearchEnabled: false,
 
   /**
-   * 输入框「+」菜单里各动作是否显示（默认都显示）。
+   * 输入框「+」菜单里各动作是否显示（默认都不显示）。
    * 手机上按钮太多时可以关掉一部分。
    */
-  showUploadImageAction: true,
-  showThemeAction: true,
-  showPromptAction: true,
-  showMaskAction: true,
-  showModelAction: true,
-  showShortcutKeyAction: true,
+  showUploadImageAction: false,
+  showThemeAction: false,
+  showPromptAction: false,
+  showMaskAction: false,
+  showModelAction: false,
+  showShortcutKeyAction: false,
+
+  /** 页面右上角的小时钟（YY月DD日 星期D HH:MM），跟随设备时间 */
+  showTopClock: true,
 
   disablePromptHint: false,
 
-  dontShowMaskSplashScreen: false, // dont show splash screen when create chat
+  dontShowMaskSplashScreen: true, // dont show splash screen when create chat
   hideBuiltinMasks: false, // dont add builtin masks
 
   /** 每次加载页面时比对服务器构建标识，不一致就清 SW 缓存并刷新 */

@@ -463,6 +463,11 @@ const en: LocaleType = {
       Title: "Send Preview Bubble",
       SubTitle: "Preview markdown in bubble",
     },
+    TopClock: {
+      Title: "Show clock in the top-right corner",
+      SubTitle:
+        "Display YY/MM/DD weekday HH:MM in the top-right corner (device time)",
+    },
     ChatHeader: {
       ShowSubTitle: {
         Title: "Show message count",

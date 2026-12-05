@@ -3194,6 +3194,22 @@ export function Settings() {
           </ListItem>
 
           <ListItem
+            title={Locale.Settings.TopClock.Title}
+            subTitle={Locale.Settings.TopClock.SubTitle}
+          >
+            <input
+              aria-label={Locale.Settings.TopClock.Title}
+              type="checkbox"
+              checked={config.showTopClock !== false}
+              onChange={(e) =>
+                updateConfig(
+                  (config) => (config.showTopClock = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem
             title={Locale.Settings.ChatHeader.ShowSubTitle.Title}
             subTitle={Locale.Settings.ChatHeader.ShowSubTitle.SubTitle}
           >

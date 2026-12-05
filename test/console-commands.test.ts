@@ -22,6 +22,7 @@ import {
   type ConsolePrincipal,
 } from "../app/utils/server/console";
 import { hashPassword } from "../app/utils/server/password";
+import { formatTimeInTz } from "../app/utils/server/users-db";
 import { emptyDb, type UsersDb } from "../app/utils/server/users-db";
 
 const ADMIN: ConsolePrincipal = { username: "admin", role: "admin" };
@@ -574,5 +575,37 @@ describe("控制台：时区命令", () => {
       deps,
     );
     expect(denied.lines.join("")).toContain("管理员权限");
+  });
+});
+
+describe("登录记录按库里的时区显示", () => {
+  const before = process.env.UPSTASH_URL;
+  beforeEach(() => {
+    delete process.env.UPSTASH_URL;
+  });
+  afterAll(() => {
+    if (before !== undefined) process.env.UPSTASH_URL = before;
+  });
+
+  test("formatTimeInTz 使用偏移量而不是服务器时区", () => {
+    // UTC 2026-12-05T08:43:00Z
+    const at = Date.parse("2026-12-05T08:43:00.000Z");
+    expect(formatTimeInTz(at, 480)).toBe("2026-12-05 16:43:00"); // UTC+8
+    expect(formatTimeInTz(at, -60)).toBe("2026-12-05 07:43:00"); // UTC-1
+    expect(formatTimeInTz(at, 0)).toBe("2026-12-05 08:43:00");
+    expect(formatTimeInTz(at, 840)).toBe("2026-12-05 22:43:00"); // UTC+14
+  });
+
+  test("get status 输出的是本地偏移时间（UTC+8 → 傍晚显示傍晚）", async () => {
+    const { deps } = makeDeps();
+    const db = await seededDb();
+    db.tzOffsetMinutes = 480;
+
+    // UTC 10:30 = 北京时间 18:30
+    const at = Date.parse("2026-12-05T10:30:00.000Z");
+    await executeConsoleCommand("login admin Admin@123", db, null, deps, at);
+
+    const result = await run("get status", db, ADMIN, deps);
+    expect(result.lines.join("\\n")).toContain("18:30");
   });
 });

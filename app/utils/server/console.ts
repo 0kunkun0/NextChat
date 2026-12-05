@@ -9,6 +9,7 @@ import { hashPassword, isPasswordAcceptable, verifyPassword } from "./password";
 import {
   clampLimit,
   DEFAULT_TZ_OFFSET_MINUTES,
+  formatTimeInTz,
   formatTzOffset,
   normalizeLevel,
   parseTzOffset,
@@ -117,10 +118,11 @@ export function tokenize(line: string): string[] {
   return tokens;
 }
 
-/** 登录记录 → 控制台输出（时间 + IP，最近 10 条） */
+/** 登录记录 → 控制台输出（时间按库里的时区算，默认 UTC+8） */
 function formatLoginHistory(
   username: string,
   logins: LoginRecord[] | undefined,
+  offsetMinutes = DEFAULT_TZ_OFFSET_MINUTES,
 ): string[] {
   const records = logins ?? [];
   if (records.length === 0) {
@@ -129,7 +131,7 @@ function formatLoginHistory(
   return [
     `${username} 最近 ${records.length} 次登录（保留 10 条）：`,
     ...records.map((record) => {
-      const time = new Date(record.at).toLocaleString();
+      const time = formatTimeInTz(record.at, offsetMinutes);
       const via = record.via === "console" ? "控制台" : "网页";
       return `  ${time}    ${record.ip || "未知 IP"}    ${via}`;
     }),
@@ -290,7 +292,13 @@ export async function executeConsoleCommand(
     if (notLoggedIn) return notLoggedIn;
     const user = db.users[principal!.username];
     if (!user) return error("当前账号不存在（可能已被管理员删除）");
-    return { lines: formatLoginHistory(user.username, user.logins) };
+    return {
+      lines: formatLoginHistory(
+        user.username,
+        user.logins,
+        db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES,
+      ),
+    };
   }
 
   if (
@@ -308,7 +316,14 @@ export async function executeConsoleCommand(
 
     const lines: string[] = [];
     for (const user of users) {
-      lines.push(...formatLoginHistory(user.username, user.logins), "");
+      lines.push(
+        ...formatLoginHistory(
+          user.username,
+          user.logins,
+          db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES,
+        ),
+        "",
+      );
     }
     return { lines };
   }
@@ -513,7 +528,10 @@ export async function executeConsoleCommand(
         `每日额度：${formatLimit(user.dailyTokenLimit)}`,
         `今日已用：${quota.used}`,
         `状态：${user.disabled ? "已禁用" : "正常"}`,
-        `创建时间：${new Date(user.createdAt || 0).toLocaleString()}`,
+        `创建时间：${formatTimeInTz(
+          user.createdAt || 0,
+          db.tzOffsetMinutes ?? DEFAULT_TZ_OFFSET_MINUTES,
+        )}`,
       ],
     };
   }
@@ -632,9 +650,38 @@ export async function executeConsoleCommand(
   }
 
   return {
-    lines: [`未知命令：${cmd}`, "输入 help 或 ? 查看可用命令"],
+    lines: [
+      `未知命令：${cmd}`,
+      "输入 help 或 ? 查看可用命令",
+      // 排障用：如果这里没有你刚加的命令，说明服务端还在跑旧代码
+      `当前服务端支持：${SUPPORTED_COMMANDS.join("、")}`,
+    ],
   };
 }
+
+/** 未知命令时提示当前服务端认识哪些（也用来判断服务端是不是旧版本） */
+const SUPPORTED_COMMANDS = [
+  "init",
+  "login",
+  "logout",
+  "get limit",
+  "get status",
+  "get level",
+  "get timezone",
+  "set password",
+  "set timezone",
+  "set realtime save",
+  "add user",
+  "list user",
+  "list user status",
+  "get user",
+  "set user level|limit|password|enable|disable",
+  "del user",
+  "download all",
+  "upload all",
+  "save",
+  "help",
+];
 
 /** 导入时只保留认识的字段，避免把脏数据写进库 */
 function normalizeImportedDb(input: any): {

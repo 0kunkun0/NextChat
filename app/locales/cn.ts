@@ -451,6 +451,10 @@ const cn = {
       Title: "预览气泡",
       SubTitle: "在预览气泡中预览 Markdown 内容",
     },
+    TopClock: {
+      Title: "显示右上角时间",
+      SubTitle: "在页面右上角显示「YY月DD日 星期D HH:MM」，跟随设备时间",
+    },
     ChatHeader: {
       ShowSubTitle: {
         Title: "显示消息条数",
