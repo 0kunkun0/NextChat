@@ -1,6 +1,11 @@
 import type { PersistStorage } from "zustand/middleware";
 
 import { indexedDBStorage } from "./indexedDB-storage";
+import { StoreKey } from "../constant";
+import {
+  createSessionJsonCache,
+  serializeWithSessionCache,
+} from "./serialize-sessions";
 
 /**
  * zustand `persist` 的存储适配层：**对象直接进来，序列化推迟到真正写盘时**。
@@ -149,7 +154,15 @@ class ObjectPersistStorage<S = any> implements PersistStorage<S> {
     // 这里是**唯一**做序列化的地方
     let raw: string;
     try {
-      raw = JSON.stringify(entry.value);
+      /**
+       * 聊天 store 走「会话级缓存」：长对话时只有改动的那个会话需要重新
+       * 序列化，不必每次把整个 store（所有会话）重算一遍。
+       * 其它 store 体积小，直接 stringify。
+       */
+      raw =
+        (name === StoreKey.Chat
+          ? serializeWithSessionCache(entry.value, chatJsonCache)
+          : null) ?? JSON.stringify(entry.value);
     } catch (e) {
       console.error("[Storage] failed to serialize", name, e);
       return;
@@ -158,6 +171,9 @@ class ObjectPersistStorage<S = any> implements PersistStorage<S> {
     indexedDBStorage.writeNow(name, raw);
   }
 }
+
+/** 聊天 store 的会话级 JSON 缓存（见 serialize-sessions.ts） */
+const chatJsonCache = createSessionJsonCache();
 
 export const persistStorage = new ObjectPersistStorage();
 

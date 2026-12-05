@@ -89,11 +89,23 @@ class IndexedDBStorage implements StateStorage {
    * 正常路径是 `persist-storage` 在自己的合并窗口结束后调这里 ——
    * 序列化集中在那层，才不会每次 set 都把整个 store stringify 一遍。
    */
+  /** 上次写盘的内容：和这次一样就跳过（避免重复的 MB 级写） */
+  private lastWritten = new Map<string, string>();
+
   public writeNow(name: string, value: string) {
     if (!this.hydrated.has(name)) {
       console.warn("skip setItem", name);
       return;
     }
+
+    /**
+     * 内容没变就不写。
+     *
+     * 长对话时一次落盘就是几 MB：而 store 里有些更新只是 `lastUpdateTime`
+     * 之类的变化，序列化结果可能完全一样 —— 没必要再走一次 IndexedDB。
+     */
+    if (this.lastWritten.get(name) === value) return;
+    this.lastWritten.set(name, value);
 
     const fallback = (error: unknown) => {
       console.warn(
