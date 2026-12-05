@@ -50,3 +50,26 @@ describe("pinnedHits 预算", () => {
     expect(ids).toEqual(chunks.slice(0, ids.length).map((chunk) => chunk.id));
   });
 });
+
+describe("手动勾选的预算上限（200k）", () => {
+  test("常量就是 200k", () => {
+    expect(PINNED_BUDGET_TOKENS).toBe(200_000);
+  });
+
+  test("190k 左右的片段能全部装下（以前 150k 会被截）", () => {
+    // 每节约 1900 token：100 节 ≈ 190k
+    const chunks = makeChunks(100, 4200);
+    const hits = pinnedHits(chunks, { budgetTokens: PINNED_BUDGET_TOKENS });
+    expect(hits.length).toBe(100);
+  });
+
+  test("单节上限放到和预算一样大：长章节不会被 40k 默默截断", () => {
+    const chunks = makeChunks(1, 4200); // 约 1900 token
+    const [hit] = pinnedHits(chunks, {
+      budgetTokens: PINNED_BUDGET_TOKENS,
+      maxSectionTokens: PINNED_BUDGET_TOKENS,
+    });
+    expect(hit).toBeDefined();
+    expect(hit.truncated).toBe(false);
+  });
+});

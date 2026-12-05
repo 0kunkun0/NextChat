@@ -67,6 +67,8 @@ export type SearchOptions = {
   budgetTokens?: number;
   candidates?: number;
   minChars?: number;
+  /** 单节最多占多少 token（默认 40k；手动勾选时会放到和预算一样大） */
+  maxSectionTokens?: number;
 };
 
 export type KnowledgeDebug = {
@@ -315,6 +317,11 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
     const hits = pinnedHits(chunksInOrder, {
       ...options,
       budgetTokens: budget,
+      /**
+       * 单节上限也跟着预算走：默认 40k 会把一个特别长的章节悄悄截断，
+       * 手动勾选时既然预算已经放大，就别再按 40k 切了。
+       */
+      maxSectionTokens: options.maxSectionTokens ?? budget,
     });
 
     // 预算还是不够时，把「选了多少 / 实际注入多少」都报出去

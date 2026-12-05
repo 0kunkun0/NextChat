@@ -67,7 +67,7 @@ const DEFAULT_OPTIONS: Required<SearchOptions> = {
  * 结果只注入 50 节是很难理解的行为。这里给一个明显更大的上限，
  * 真的超了也会在界面上标出「注入 50/96 节」。
  */
-export const PINNED_BUDGET_TOKENS = 150_000;
+export const PINNED_BUDGET_TOKENS = 200_000;
 
 const K1 = 1.2;
 const B = 0.75;
