@@ -382,6 +382,9 @@ const en: LocaleType = {
       Help: "Help",
       Reconnect: "Sign out",
       ResetDone: "Local login cleared, run login again.",
+      ClearHistory: "Clear history",
+      HistoryCleared:
+        "Command history cleared (commands containing passwords are never stored).",
       HelpTip: "Commands run on the server; changes are saved immediately.",
     },
     Account: {

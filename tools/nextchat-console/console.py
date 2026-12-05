@@ -66,7 +66,7 @@ HELP = """可用命令（* 需要管理员）：
   * del user <user>                 删除用户
   * download all                    导出用户库 JSON 到当前目录
   * upload all <文件路径>           从文件导入用户库 JSON
-其它：help / ? / clear / cls / exit"""
+其它：help / ? / history clear / clear / cls / exit"""
 
 
 def colorize(text, color):
@@ -192,6 +192,15 @@ def run(url: str, verbose: bool):
         lowered = command.lower()
         if lowered in ("exit", "quit"):
             return
+        if lowered in ("history clear", "history -c", "clear history"):
+            try:
+                import readline
+
+                readline.clear_history()
+            except Exception:
+                pass
+            print("已清空命令历史（带密码的命令不会进历史）")
+            continue
         if lowered in ("clear", "cls"):
             os.system("cls" if os.name == "nt" else "clear")
             continue

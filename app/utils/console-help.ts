@@ -63,6 +63,10 @@ export const CONSOLE_HELP: HelpItem[] = [
     description: "导入用户库 JSON（命令行工具支持传文件路径）",
     admin: true,
   },
+  {
+    usage: "history clear",
+    description: "清空命令历史（带密码的命令不会进历史）",
+  },
   { usage: "clear / cls", description: "清屏" },
   { usage: "help / ?", description: "显示帮助" },
 ];

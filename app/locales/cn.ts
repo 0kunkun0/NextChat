@@ -372,6 +372,8 @@ const cn = {
       Help: "帮助",
       Reconnect: "清除登录",
       ResetDone: "已清除本地登录状态，需要重新 login。",
+      ClearHistory: "清空历史",
+      HistoryCleared: "已清空命令历史（带密码的命令本来就不会进历史）。",
       HelpTip: "命令由服务端执行；修改会立即写入数据库。",
     },
     Account: {

@@ -5,8 +5,14 @@ import { IconButton } from "./button";
 import { Modal, showToast } from "./ui-lib";
 import { useMobileScreen } from "../utils";
 import { CONSOLE_HELP } from "../utils/console-help";
+import {
+  isClearHistoryCommand,
+  isSensitiveCommand,
+  redactCommand,
+} from "../utils/console-history";
 
 import CloseIcon from "../icons/close.svg";
+import DeleteIcon from "../icons/delete.svg";
 import ConfirmIcon from "../icons/confirm.svg";
 import ReloadIcon from "../icons/reload.svg";
 
@@ -87,9 +93,25 @@ export function ConsoleModal(props: { onClose: () => void }) {
     const line = raw.trim();
     if (!line) return;
 
-    append([{ text: `${prompt}> ${line}`, kind: "input" }]);
-    setHistory((prev) => [...prev.filter((item) => item !== line), line]);
+    // 回显：带密码的命令脱敏
+    append([{ text: `${prompt}> ${redactCommand(line)}`, kind: "input" }]);
+
+    /**
+     * 历史记录：带密码的命令**不写入**，避免按 ↑ 就把密码翻出来。
+     * 想清空全部历史可以用 `history clear` 或标题栏的按钮。
+     */
+    if (!isSensitiveCommand(line)) {
+      setHistory((prev) => [...prev.filter((item) => item !== line), line]);
+    }
     setHistoryIndex(-1);
+
+    // 清空历史（本地操作，不用发请求）
+    if (isClearHistoryCommand(line)) {
+      setHistory([]);
+      setHistoryIndex(-1);
+      append([{ text: Locale.Settings.Console.HistoryCleared }]);
+      return;
+    }
 
     if (line === "exit" || line === "quit") {
       props.onClose();
@@ -204,6 +226,15 @@ export function ConsoleModal(props: { onClose: () => void }) {
             </button>
           </div>
           <div className="console-actions">
+            <IconButton
+              icon={<DeleteIcon />}
+              text={Locale.Settings.Console.ClearHistory}
+              onClick={() => {
+                setHistory([]);
+                setHistoryIndex(-1);
+                append([{ text: Locale.Settings.Console.HistoryCleared }]);
+              }}
+            />
             <IconButton
               icon={<ReloadIcon />}
               text={Locale.Settings.Console.Reconnect}
