@@ -404,6 +404,14 @@ function SyncConfigModal(props: { onClose?: () => void }) {
    */
   const level = auth.level;
   const mustUseOwnDb = level === 3;
+  /**
+   * 2 级账号的备份名锁定为账号名。
+   *
+   * 单独拿出来当「锁定」标志：即使 store 里被改过/服务端默认值写进来，
+   * 输入框也只会显示账号名，而且 onChange 会被忽略。
+   */
+  const backupNameLocked = level === 2 && !!auth.username;
+  const lockedBackupName = auth.username ?? "";
 
   // 级别 2：把已有配置里的备份名改回账号名
   useEffect(() => {
@@ -628,10 +636,16 @@ function SyncConfigModal(props: { onClose?: () => void }) {
             >
               <input
                 type="text"
-                value={syncStore.upstash.username}
+                value={
+                  backupNameLocked
+                    ? lockedBackupName
+                    : syncStore.upstash.username
+                }
                 placeholder={STORAGE_KEY}
-                disabled={level === 2}
+                disabled={backupNameLocked}
                 onChange={(e) => {
+                  // 2 级账号不允许改备份名（即使 dom 被绕过也不写入）
+                  if (backupNameLocked) return;
                   syncStore.update(
                     (config) =>
                       (config.upstash.username = e.currentTarget.value),

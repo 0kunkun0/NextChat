@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { canLogin, computeQuota } from "@/app/utils/server/quota";
+import { normalizeLevel } from "@/app/utils/server/users-db";
 import { readSessionCookie, verifySession } from "@/app/utils/server/session";
 import { readUsersDb } from "@/app/utils/server/users-db";
 
@@ -33,6 +34,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       username: session.u,
       anonymous: false,
+      // 账号级别：同步设置里用来锁定备份名 / 判定能不能用服务端库
+      level: normalizeLevel(db.users[session.u].level),
       limit: quota.limit,
       used: quota.used,
       remaining: quota.remaining,
@@ -46,6 +49,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     username: null,
     anonymous: true,
+    level: null,
     limit: quota.limit,
     used: quota.used,
     remaining: quota.remaining,

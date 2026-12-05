@@ -38,7 +38,7 @@ describe("evaluateSyncAccess", () => {
     expect(result.backupName).toBe("my-backup");
   });
 
-  test("2 级：备份名必须等于账号名", () => {
+  test("2 级：备份名固定为账号名（写错也会被回填，不报错）", () => {
     const ok = evaluateSyncAccess({
       level: 2,
       account: "alice",
@@ -55,7 +55,8 @@ describe("evaluateSyncAccess", () => {
       endpoint: "",
       serverUrl,
     });
-    expect(locked.ok).toBe(false);
+    // 写错不会让同步失败：服务端直接回填账号名，code 只作提示
+    expect(locked.ok).toBe(true);
     expect(locked.code).toBe("name-locked");
     expect(locked.backupName).toBe("alice");
   });

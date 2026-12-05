@@ -58,15 +58,22 @@ export function evaluateSyncAccess(input: {
       return { ok: true, backupName: backupName || account };
 
     case 2:
-      // 备份名必须就是账号名（没填就按账号名算）
-      if (!backupName || backupName === account) {
-        return { ok: true, backupName: account };
-      }
+      /**
+       * 备份名固定为账号名。
+       *
+       * 这里**不报错**，而是直接回填账号名：旧配置里可能存着别的名字，
+       * 直接拒绝会让同步一直失败；回填后客户端会自己改过来。
+       */
       return {
-        ok: false,
-        code: "name-locked",
+        ok: true,
+        ...(backupName && backupName !== account
+          ? { code: "name-locked" as const }
+          : {}),
         backupName: account,
-        message: `2 级账号的备份名固定为账号名「${account}」，不能自定义`,
+        message:
+          backupName && backupName !== account
+            ? `2 级账号的备份名固定为账号名「${account}」，已自动改回`
+            : undefined,
       };
 
     case 3:
