@@ -23,6 +23,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import urllib.parse
 from pathlib import Path
 
 try:  # Windows 上尽量用 UTF-8 输出，避免中文乱码
@@ -68,6 +69,9 @@ HELP = """可用命令（* 需要管理员）：
   * del user <user>                 删除用户
   * download all                    导出用户库 JSON 到当前目录
   * upload all <文件路径>           从文件导入用户库 JSON
+发布 APK 更新：
+  publish update <app> <apk路径> [--version 1.2.3] [--notes "说明"] [--force] [--min-version 1.0.0]
+
 其它：help / ? / history clear / clear / cls / exit"""
 
 
@@ -173,6 +177,135 @@ def read_upload_argument(args: str) -> str:
     return args
 
 
+def sha256_file(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def publish_update(url: str, args: str):
+    """
+    publish update <app> <apk 路径> [--version X] [--notes "..."] [--force] [--min-version X]
+
+    直接 POST 二进制到 /api/updates/<app>，用 x-remote-token 鉴权
+    （Upstash 的地址/令牌只在服务端，客户端拿不到）。
+    """
+    import re
+    import shlex
+    import time
+
+    tokens = shlex.split(args)
+    if len(tokens) < 2:
+        print(
+            colorize(
+                '用法：publish update <app> <apk路径> [--version 1.2.3] [--notes "说明"] '
+                "[--force] [--min-version 1.0.0]",
+                "red",
+            )
+        )
+        return
+
+    app = re.sub(r"[^a-z0-9_-]", "", tokens[0].lower())
+    file_path = Path(tokens[1])
+    if not app:
+        print(colorize("应用标识只能包含字母/数字/_/-", "red"))
+        return
+    if not file_path.is_file():
+        print(colorize(f"找不到文件：{file_path}", "red"))
+        return
+
+    version = ""
+    notes = ""
+    force = False
+    min_version = ""
+
+    index = 2
+    while index < len(tokens):
+        item = tokens[index]
+        if item == "--version" and index + 1 < len(tokens):
+            version = tokens[index + 1]
+            index += 2
+            continue
+        if item == "--notes" and index + 1 < len(tokens):
+            notes = tokens[index + 1]
+            index += 2
+            continue
+        if item == "--min-version" and index + 1 < len(tokens):
+            min_version = tokens[index + 1]
+            index += 2
+            continue
+        if item == "--force":
+            force = True
+            index += 1
+            continue
+        index += 1
+
+    if not version:
+        # 没给版本号就用时间戳，保证每次上传都是新版本
+        version = time.strftime("%Y%m%d-%H%M")
+
+    remote_token = (
+        os.environ.get("REMOTE_CTRL_TOKEN", "").strip()
+        or str(load_config().get("remoteToken", "")).strip()
+    )
+    if not remote_token:
+        remote_token = input("REMOTE_CTRL_TOKEN（管理令牌）: ").strip()
+        if remote_token:
+            save_config({**load_config(), "remoteToken": remote_token})
+    if not remote_token:
+        print(colorize("没有管理令牌，无法上传", "red"))
+        return
+
+    payload = file_path.read_bytes()
+    digest = sha256_file(file_path)
+    headers = {
+        "Content-Type": "application/vnd.android.package-archive",
+        "x-remote-token": remote_token,
+        "x-version": version,
+        "x-sha256": digest,
+        "x-notes": urllib.parse.quote(notes, safe=""),
+    }
+    if force:
+        headers["x-force"] = "true"
+    if min_version:
+        headers["x-min-version"] = min_version
+
+    request = urllib.request.Request(
+        f"{url}/api/updates/{app}",
+        data=payload,
+        headers=headers,
+        method="POST",
+    )
+
+    print(colorize(f"上传 {file_path.name} → {app} v{version} ...", "gray"))
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            body = json.loads(response.read().decode("utf-8", errors="replace") or "{}")
+    except urllib.error.HTTPError as error:
+        detail = ""
+        try:
+            detail = error.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        print(colorize(f"上传失败：HTTP {error.code} {detail}", "red"))
+        return
+    except Exception as error:  # noqa: BLE001
+        print(colorize(f"上传失败：{error}", "red"))
+        return
+
+    manifest = body.get("manifest") or {}
+    print(colorize("已发布：", "green"))
+    print(f"  版本：{manifest.get('version', version)}")
+    print(f"  大小：{manifest.get('size', len(payload))} 字节")
+    print(f"  sha256：{manifest.get('sha256', digest)}")
+    if manifest.get("url"):
+        print(f"  下载：{manifest['url']}")
+
+
 def run(url: str, verbose: bool):
     token = ""
     user = "guest"
@@ -192,6 +325,12 @@ def run(url: str, verbose: bool):
             continue
 
         lowered = command.lower()
+
+        # 发布 APK 更新：走 HTTP 传二进制，不经过控制台的文本协议
+        if lowered.startswith("publish update"):
+            publish_update(url, command[len("publish update") :].strip())
+            continue
+
         if lowered in ("exit", "quit"):
             return
         if lowered in ("history clear", "history -c", "clear history"):
