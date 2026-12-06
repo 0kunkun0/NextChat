@@ -7,6 +7,8 @@
 
 type RetrievalSection = {
   id?: string;
+  /** 新数据直接带 docId，不用再从 id 里猜 */
+  docId?: string;
   headingPath: string;
   docName: string;
   chars: number;
@@ -23,28 +25,26 @@ type SessionLike = {
   knowledge?: { sectionIds?: string[] } | null;
 };
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+import { isSectionOfDoc } from "./ids";
 
-/**
- * 这个片段 id 是否属于某个文档。
- * @param sectionId `<docId>-<序号>`
- * @param docId 文档 id
- */
-export function sectionBelongsToDoc(sectionId: string, docId: string): boolean {
-  if (!sectionId || !docId) return false;
-  return new RegExp(`^${escapeRegExp(docId)}-\\d+$`).test(sectionId);
-}
+export { isSectionOfDoc as sectionBelongsToDoc };
+
+/** 本地引用（直接调用 isSectionOfDoc 更直观） */
+const sectionBelongsToDoc = isSectionOfDoc;
 
 /** 一条消息里引用了哪些文档（去重） */
 function docsOfMessage(message: MessageLike): string[] {
   const sections = message.retrieval?.sections ?? [];
   const ids = new Set<string>();
   for (const section of sections) {
+    // 新数据：直接带 docId
+    if (section?.docId) {
+      ids.add(section.docId);
+      continue;
+    }
     const id = section?.id;
     if (!id) continue;
-    // `<docId>-<序号>`：从尾部剥掉 digits 就是 docId
+    // 老数据：`<docId>-<序号>`，从尾部剥掉 digits 就是 docId
     const match = id.match(/^(.*)-\d+$/);
     if (match) ids.add(match[1]);
   }

@@ -1,6 +1,7 @@
 import { createStore, del, get, set } from "idb-keyval";
 
 import { chunkMarkdown, type ChunkStats } from "./chunker";
+import { makeSectionId } from "./ids";
 import type { KnowledgeChunk } from "./retrieval";
 
 /**
@@ -129,12 +130,23 @@ export async function importDoc(
   const id = existing?.id ?? makeDocId(name, hash);
 
   const { sections, stats } = chunkMarkdown(content, options);
-  const chunks: KnowledgeChunk[] = sections.map((section, index) => ({
-    ...section,
-    id: `${id}-${index}`,
-    docId: id,
-    docName: name,
-  }));
+  /**
+   * 片段 id 用「内容哈希」而不是序号：重新导入、章节增删都不会让
+   * 别的章节换 id（老数据的 `<docId>-<序号>` 仍然兼容）。
+   */
+  const seenIds = new Map<string, number>();
+  const chunks: KnowledgeChunk[] = sections.map((section) => {
+    const base = makeSectionId(id, section.headingPath, section.text);
+    const count = seenIds.get(base) ?? 0;
+    seenIds.set(base, count + 1);
+
+    return {
+      ...section,
+      id: count === 0 ? base : `${base}-${count + 1}`,
+      docId: id,
+      docName: name,
+    };
+  });
 
   const doc: DocMeta = {
     id,

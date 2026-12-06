@@ -130,6 +130,8 @@ export type ChatMessage = RequestMessage & {
     sections: Array<{
       /** 知识库片段 id */
       id?: string;
+      /** 所属文档 id（新数据才有；老数据从 id 前缀推断） */
+      docId?: string;
       headingPath: string;
       docName: string;
       chars: number;
@@ -1482,6 +1484,7 @@ export const useChatStore = createPersistStore(
           const userId = lastUserId(messages);
           const sections = result.hits.map((hit) => ({
             id: hit.chunk.id,
+            docId: hit.chunk.docId,
             headingPath: hit.chunk.headingPath || hit.chunk.heading,
             docName: hit.chunk.docName,
             chars: hit.chunk.chars,
