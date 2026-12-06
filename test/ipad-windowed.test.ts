@@ -89,12 +89,22 @@ describe("isIpadWindowed（台前调度红绿灯判断）", () => {
     expect(isIpadWindowed()).toBe(false);
   });
 
-  test("iPad 但在浏览器标签页里（非独立窗口）不算", () => {
+  test("iPad 在浏览器里、窗口比屏幕小（台前调度常见情况）→ 也认为有红绿灯", () => {
     setEnv({
       userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)",
       standalone: false,
       innerWidth: 900,
       screenWidth: 1366,
+    });
+    expect(isIpadWindowed()).toBe(true);
+  });
+
+  test("iPad 在浏览器里全屏 → 不算", () => {
+    setEnv({
+      userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)",
+      standalone: false,
+      innerWidth: 1024,
+      screenWidth: 1024,
     });
     expect(isIpadWindowed()).toBe(false);
   });

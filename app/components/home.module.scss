@@ -469,11 +469,12 @@
   }
 }
 
-/* iPad 台前调度：红绿灯画在窗口左上角，侧边栏标题和展开按钮往下挪 */
+/* iPad 台前调度：红绿灯画在窗口左上角，展开按钮挪到它右边、侧边栏标题往下让 */
 :global(body.ipad-windowed) .sidebar-header {
   padding-top: 52px;
 }
 
 :global(body.ipad-windowed) .sidebar-fab {
-  top: calc(env(safe-area-inset-top, 0px) + 42px);
+  left: calc(env(safe-area-inset-left, 0px) + 84px);
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
 }

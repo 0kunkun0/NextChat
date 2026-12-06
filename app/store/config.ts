@@ -117,6 +117,12 @@ export const DEFAULT_CONFIG = {
   showSidebarMask: true,
 
   /**
+   * iPad 台前调度 / 分屏：系统在窗口左上角画「红绿灯」按钮，会挡住展开侧边栏。
+   * 打开后页头左侧留出空位、按钮右移（自动识别失败时可以手动打开）。
+   */
+  ipadWindowedUi: false,
+
+  /**
    * 知识库资料注入到哪里：
    *   - "system"：单独一条 system 消息（默认，不会污染用户气泡）
    *   - "user"：拼到本轮用户消息正文最前面（有些模型对 system 里的长资料不敏感）

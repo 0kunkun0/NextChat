@@ -466,6 +466,11 @@ const cn = {
       Title: "显示侧边栏「面具」按钮",
       SubTitle: "关掉后顶部栏不再显示面具入口（设置页里的面具管理不受影响）",
     },
+    IpadWindowed: {
+      Title: "iPad 台前调度兼容",
+      SubTitle:
+        "iPad 分屏/台前调度时，系统会在窗口左上角画红绿灯按钮并挡住界面：打开后会把左上角让出来（自动识别失败时手动开启）",
+    },
     TopClock: {
       Title: "显示右上角时间",
       SubTitle: "在页面右上角显示「YY月DD日 星期D HH:MM」，跟随设备时间",

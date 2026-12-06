@@ -3236,6 +3236,23 @@ export function Settings() {
             ></input>
           </ListItem>
 
+          {/* iPad 台前调度：系统会在窗口左上角画红绿灯按钮，挡住展开侧边栏 */}
+          <ListItem
+            title={Locale.Settings.IpadWindowed.Title}
+            subTitle={Locale.Settings.IpadWindowed.SubTitle}
+          >
+            <input
+              aria-label={Locale.Settings.IpadWindowed.Title}
+              type="checkbox"
+              checked={!!config.ipadWindowedUi}
+              onChange={(e) =>
+                updateConfig(
+                  (config) => (config.ipadWindowedUi = e.currentTarget.checked),
+                )
+              }
+            ></input>
+          </ListItem>
+
           <ListItem
             title={Locale.Settings.TopClock.Title}
             subTitle={Locale.Settings.TopClock.SubTitle}

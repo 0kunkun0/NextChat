@@ -122,14 +122,16 @@ export function isIOS() {
 }
 
 /**
- * 是不是「iPad 上的窗口化 PWA」——台前调度 / 分屏里用独立窗口打开。
+ * 是不是「iPad 上的窗口化界面」——台前调度 / 分屏。
  *
  * 这种窗口左上角会被系统画出 macOS 风格的「红绿灯」按钮（关闭/最小化/全屏），
  * 它们直接盖在网页内容上：会挡住左上角的展开侧边栏按钮和页头标题。
- * 判断依据：
- *   1. iPad（iPadOS 13+ 的 Safari 默认 UA 是 Macintosh，靠触点数量兜底）；
- *   2. 独立窗口（主屏幕图标 / display-mode: standalone）；
- *   3. 窗口比屏幕窄（台前调度、分屏都是这样；全屏时没有红绿灯）。
+ *
+ * 判断依据（尽量宽松，宁可多留一点位置也别被挡住）：
+ *   1. iPad：iPadOS 13+ 的 Safari 默认 UA 是 Macintosh，用触点数量兜底；
+ *   2. 满足任一即认为有系统按钮（宁可多留位置，也别被挡住）：
+ *      - 主屏幕图标打开（display-mode: standalone）；
+ *      - 窗口明显比屏幕小（台前调度 / 分屏，宽或高差 ≥ 40px）；
  */
 export function isIpadWindowed(): boolean {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
@@ -142,14 +144,16 @@ export function isIpadWindowed(): boolean {
     (/macintosh/i.test(userAgent) && (navigator.maxTouchPoints ?? 0) > 1);
   if (!isIPad) return false;
 
-  const standalone =
-    (navigator as any).standalone === true ||
-    (typeof window.matchMedia === "function" &&
-      window.matchMedia("(display-mode: standalone)").matches);
-  if (!standalone) return false;
-
+  /**
+   * 只认「窗口比屏幕小」：全屏时（包括主屏幕图标全屏打开）系统不会画红绿灯，
+   * 判断错的话会白白多出一块留白。auto 失效时用设置里的手动开关兜底。
+   */
   const screenWidth = window.screen?.width ?? window.innerWidth;
-  return window.innerWidth < screenWidth - 80;
+  const screenHeight = window.screen?.height ?? window.innerHeight;
+  return (
+    window.innerWidth < screenWidth - 40 ||
+    window.innerHeight < screenHeight - 40
+  );
 }
 
 export function useWindowSize() {

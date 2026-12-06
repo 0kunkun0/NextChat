@@ -480,6 +480,11 @@ const en: LocaleType = {
       SubTitle:
         "Hide the masks entry in the top bar (mask management is unaffected)",
     },
+    IpadWindowed: {
+      Title: "iPad Stage Manager",
+      SubTitle:
+        "On iPad Split View / Stage Manager the system draws traffic-light buttons over the window: enables an inset at the top-left (turn it on if auto-detection fails)",
+    },
     TopClock: {
       Title: "Show clock in the top-right corner",
       SubTitle:

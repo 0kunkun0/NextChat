@@ -241,12 +241,15 @@ function Screen() {
 
   /**
    * iPad 台前调度 / 分屏：系统会在窗口左上角画「红绿灯」按钮，盖住网页内容。
-   * 打个 body class，让 CSS 把页头、侧边栏标题和展开按钮往下挪一点。
+   * 打个 body class，让 CSS 给这块系统区域留位置（标题右移、按钮挪到红绿灯右边）。
    */
   useEffect(() => {
     if (typeof document === "undefined") return;
     const apply = () => {
-      document.body.classList.toggle("ipad-windowed", isIpadWindowed());
+      document.body.classList.toggle(
+        "ipad-windowed",
+        isIpadWindowed() || !!useAppConfig.getState().ipadWindowedUi,
+      );
     };
     apply();
     window.addEventListener("resize", apply);
@@ -254,7 +257,7 @@ function Screen() {
       window.removeEventListener("resize", apply);
       document.body.classList.remove("ipad-windowed");
     };
-  }, []);
+  }, [config.ipadWindowedUi]);
 
   if (isArtifact) {
     return (
