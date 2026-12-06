@@ -1382,3 +1382,16 @@ body.sidebar-collapsed {
 body.sidebar-collapsed .window-header {
   padding-left: 52px;
 }
+
+/* ------------------ iPad 台前调度：给系统红绿灯让位 ------------------ */
+
+/*
+ * iPadOS 的台前调度 / 分屏窗口，左上角由系统画「红绿灯」按钮，
+ * 直接盖在网页上（见点差截图）。这里把页头和侧边栏标题往下挪 ~40px，
+ * 展开按钮也放到红绿灯下方，避免被挡住。
+ * body class 由 home.tsx 里的 isIpadWindowed() 控制。
+ */
+
+body.ipad-windowed .window-header {
+  padding-top: 40px;
+}

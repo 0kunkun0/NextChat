@@ -121,6 +121,37 @@ export function isIOS() {
   return /iphone|ipad|ipod/.test(userAgent);
 }
 
+/**
+ * 是不是「iPad 上的窗口化 PWA」——台前调度 / 分屏里用独立窗口打开。
+ *
+ * 这种窗口左上角会被系统画出 macOS 风格的「红绿灯」按钮（关闭/最小化/全屏），
+ * 它们直接盖在网页内容上：会挡住左上角的展开侧边栏按钮和页头标题。
+ * 判断依据：
+ *   1. iPad（iPadOS 13+ 的 Safari 默认 UA 是 Macintosh，靠触点数量兜底）；
+ *   2. 独立窗口（主屏幕图标 / display-mode: standalone）；
+ *   3. 窗口比屏幕窄（台前调度、分屏都是这样；全屏时没有红绿灯）。
+ */
+export function isIpadWindowed(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") {
+    return false;
+  }
+
+  const userAgent = navigator.userAgent ?? "";
+  const isIPad =
+    /ipad/i.test(userAgent) ||
+    (/macintosh/i.test(userAgent) && (navigator.maxTouchPoints ?? 0) > 1);
+  if (!isIPad) return false;
+
+  const standalone =
+    (navigator as any).standalone === true ||
+    (typeof window.matchMedia === "function" &&
+      window.matchMedia("(display-mode: standalone)").matches);
+  if (!standalone) return false;
+
+  const screenWidth = window.screen?.width ?? window.innerWidth;
+  return window.innerWidth < screenWidth - 80;
+}
+
 export function useWindowSize() {
   const [size, setSize] = useState({
     width: window.innerWidth,

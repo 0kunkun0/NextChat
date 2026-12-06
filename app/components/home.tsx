@@ -8,7 +8,7 @@ import styles from "./home.module.scss";
 import BotIcon from "../icons/bot.svg";
 import LoadingIcon from "../icons/three-dots.svg";
 
-import { getCSSVar, useMobileScreen } from "../utils";
+import { getCSSVar, isIpadWindowed, useMobileScreen } from "../utils";
 
 import dynamic from "next/dynamic";
 import {
@@ -238,6 +238,23 @@ function Screen() {
     document.body.classList.toggle("sidebar-collapsed", !sidebarOpen);
     return () => document.body.classList.remove("sidebar-collapsed");
   }, [sidebarOpen]);
+
+  /**
+   * iPad 台前调度 / 分屏：系统会在窗口左上角画「红绿灯」按钮，盖住网页内容。
+   * 打个 body class，让 CSS 把页头、侧边栏标题和展开按钮往下挪一点。
+   */
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const apply = () => {
+      document.body.classList.toggle("ipad-windowed", isIpadWindowed());
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => {
+      window.removeEventListener("resize", apply);
+      document.body.classList.remove("ipad-windowed");
+    };
+  }, []);
 
   if (isArtifact) {
     return (
