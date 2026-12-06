@@ -127,6 +127,8 @@ const en: LocaleType = {
       PickMore: (rest: number) => `${rest} more section(s), click to load`,
       PickConfirm: (count: number) => `OK (${count})`,
       PinnedCount: (count: number) => `${count} section(s) selected`,
+      PinnedMigrated: (count: number) =>
+        `Upgraded ${count} selected section(s) to the new id scheme`,
       PinnedNone: "None selected (retrieve automatically when sending)",
       PinnedButton: "Choose sections",
       PinnedMode: "Manually selected sections",

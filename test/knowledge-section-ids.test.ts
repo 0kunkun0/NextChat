@@ -35,6 +35,9 @@ const { isSectionOfDoc, makeSectionId, sectionHash } = await import(
 const { findAffectedSessions, sectionBelongsToDoc } = await import(
   "../app/utils/knowledge/affected"
 );
+const { migrateLegacySectionIds } = await import(
+  "../app/utils/knowledge/migrate"
+);
 
 describe("isSectionOfDoc（新旧 id 格式）", () => {
   const DOC = "ikun-README-md-ab12cd34";
@@ -190,5 +193,74 @@ describe("findAffectedSessions：优先用 sections.docId", () => {
     const affected = findAffectedSessions(sessions as any, ["doc-abc"]);
     expect(affected).toHaveLength(1);
     expect(affected[0].messages).toBe(1);
+  });
+});
+
+describe("migrateLegacySectionIds（升级老格式勾选）", () => {
+  const sections = [
+    { id: "docA-1a2b3c4d", docId: "docA" },
+    { id: "docA-5e6f7a8b", docId: "docA" },
+    { id: "docA-9c0d1e2f", docId: "docA" },
+    { id: "docB-aaaabbbb", docId: "docB" },
+  ];
+
+  test("老 id 按「同一文档的第 N 节」映射到新 id", () => {
+    const result = migrateLegacySectionIds(
+      ["docA-0", "docA-2", "docB-0"],
+      sections,
+    );
+
+    expect(result.ids).toEqual([
+      "docA-1a2b3c4d",
+      "docA-9c0d1e2f",
+      "docB-aaaabbbb",
+    ]);
+    expect(result.migrated).toBe(3);
+    expect(result.dropped).toBe(0);
+  });
+
+  test("新 id 原样保留，不重复", () => {
+    const result = migrateLegacySectionIds(
+      ["docA-1a2b3c4d", "docA-1a2b3c4d", "docB-aaaabbbb"],
+      sections,
+    );
+
+    expect(result.ids).toEqual(["docA-1a2b3c4d", "docB-aaaabbbb"]);
+    expect(result.migrated).toBe(0);
+    expect(result.dropped).toBe(0);
+  });
+
+  test("对不上的（文档被删 / 越界）丢掉并计数", () => {
+    const result = migrateLegacySectionIds(
+      ["docC-0", "docA-9", "docA-1a2b3c4d"],
+      sections,
+    );
+
+    expect(result.ids).toEqual(["docA-1a2b3c4d"]);
+    expect(result.migrated).toBe(0);
+    expect(result.dropped).toBe(2);
+  });
+
+  test("老 id 映射到已经被选中的新 id 时不重复追加", () => {
+    const result = migrateLegacySectionIds(
+      ["docA-0", "docA-1a2b3c4d"],
+      sections,
+    );
+
+    expect(result.ids).toEqual(["docA-1a2b3c4d"]);
+    expect(result.migrated).toBe(1);
+  });
+
+  test("空勾选 / 空知识库不炸", () => {
+    expect(migrateLegacySectionIds([], sections)).toEqual({
+      ids: [],
+      migrated: 0,
+      dropped: 0,
+    });
+    expect(migrateLegacySectionIds(["docA-0"], [])).toEqual({
+      ids: [],
+      migrated: 0,
+      dropped: 1,
+    });
   });
 });

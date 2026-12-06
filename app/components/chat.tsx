@@ -77,7 +77,7 @@ import {
 } from "../utils/web-search";
 import { clearDraft, createDraftWriter, readDraft } from "../utils/draft";
 import { PINNED_BUDGET_TOKENS } from "../utils/knowledge/retrieval";
-import { filterValidSectionIds } from "../utils/knowledge/affected";
+import { migrateLegacySectionIds } from "../utils/knowledge/migrate";
 import { showKnowledgePreview } from "./knowledge-preview";
 import { showKnowledgeSectionPicker } from "./knowledge-picker";
 import { showMessageEdit } from "./message-edit";
@@ -348,9 +348,33 @@ export function SessionConfigModel(props: { onClose: () => void }) {
                       const sections = await useKnowledgeStore
                         .getState()
                         .listSections();
+
+                      /**
+                       * 老格式勾选（`<docId>-<序号>`）先升级成内容哈希 id，
+                       * 不然弹窗里会显示一堆「已失效」。
+                       */
+                      const rawSelected = session.knowledge?.sectionIds ?? [];
+                      const migration = migrateLegacySectionIds(
+                        rawSelected,
+                        sections,
+                      );
+                      if (migration.migrated > 0) {
+                        chatStore.updateTargetSession(session, (current) => {
+                          current.knowledge = {
+                            ...current.knowledge,
+                            sectionIds: migration.ids,
+                          };
+                        });
+                        showToast(
+                          Locale.Chat.Knowledge.PinnedMigrated(
+                            migration.migrated,
+                          ),
+                        );
+                      }
+
                       const picked = await showKnowledgeSectionPicker({
                         sections,
-                        selected: session.knowledge?.sectionIds ?? [],
+                        selected: migration.ids,
                       });
                       if (picked === null) return;
                       chatStore.updateTargetSession(session, (session) => {
@@ -1826,7 +1850,32 @@ function _Chat() {
 
     if (session.knowledge?.enabled) {
       try {
-        const pinned = session.knowledge?.sectionIds ?? [];
+        /**
+         * 勾选的片段可能还是老格式 id（`<docId>-<序号>`）：
+         * 片段 id 改成内容哈希以后，先按「同一文档的第 N 节」升级成新 id，
+         * 否则会显示「N 节已失效」、本次也注入不进上下文。
+         */
+        const rawPinned = session.knowledge?.sectionIds ?? [];
+        let pinned = rawPinned;
+        if (rawPinned.length > 0) {
+          const sections = await useKnowledgeStore.getState().listSections();
+          const migration = migrateLegacySectionIds(rawPinned, sections);
+          if (migration.migrated > 0 || migration.dropped > 0) {
+            pinned = migration.ids;
+            chatStore.updateTargetSession(session, (current) => {
+              current.knowledge = { ...current.knowledge, sectionIds: pinned };
+            });
+            if (migration.migrated > 0) {
+              showToast(
+                Locale.Chat.Knowledge.PinnedMigrated(migration.migrated),
+              );
+            }
+            if (migration.dropped > 0) {
+              showToast(Locale.Chat.Knowledge.PinnedPruned(migration.dropped));
+            }
+          }
+        }
+
         const result =
           pinned.length > 0
             ? // 手动勾选了片段：只注入这些，不再做检索
@@ -1839,21 +1888,6 @@ function _Chat() {
                 candidates: 8,
                 minChars: 200,
               });
-
-        // 勾选里有失效 id（文档被删/换过）时，顺手清掉并告诉用户
-        if (result.debug?.mode === "pinned" && result.debug.missingPinned) {
-          const sections = await useKnowledgeStore.getState().listSections();
-          const { kept, removed } = filterValidSectionIds(
-            pinned,
-            sections.map((section) => section.id),
-          );
-          if (removed.length > 0) {
-            chatStore.updateTargetSession(session, (current) => {
-              current.knowledge = { ...current.knowledge, sectionIds: kept };
-            });
-            showToast(Locale.Chat.Knowledge.PinnedPruned(removed.length));
-          }
-        }
 
         if (session.knowledge?.debugPreview) {
           // 预览要等用户点确定；取消就什么都不做

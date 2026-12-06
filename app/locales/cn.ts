@@ -121,6 +121,8 @@ const cn = {
       PickMore: (rest: number) => `还有 ${rest} 节，点击显示更多`,
       PickConfirm: (count: number) => `确定（${count} 节）`,
       PinnedCount: (count: number) => `已选 ${count} 节`,
+      PinnedMigrated: (count: number) =>
+        `已自动升级 ${count} 个勾选片段（片段 id 规则更新，无需重选）`,
       PinnedNone: "未选择（发送时按问题自动检索）",
       PinnedButton: "选择片段",
       PinnedMode: "手动选择的片段",
