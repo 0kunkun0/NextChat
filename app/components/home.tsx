@@ -2,7 +2,7 @@
 
 require("../polyfill");
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./home.module.scss";
 
 import BotIcon from "../icons/bot.svg";
@@ -238,6 +238,18 @@ function Screen() {
     document.body.classList.toggle("sidebar-collapsed", !sidebarOpen);
     return () => document.body.classList.remove("sidebar-collapsed");
   }, [sidebarOpen]);
+
+  /**
+   * 默认展开：宽屏（桌面 / iPad 横屏）直接展开侧边栏，窄屏（手机）保持收起，
+   * 需要时点左上角按钮再打开 —— 手机上默认盖住整屏反而不好用。
+   * 只在首次挂载时决定一次，用户手动收起后不会被重置。
+   */
+  const didInitSidebarRef = useRef(false);
+  useEffect(() => {
+    if (didInitSidebarRef.current) return;
+    didInitSidebarRef.current = true;
+    useLayoutStore.getState().setSidebarOpen(!isMobileScreen);
+  }, [isMobileScreen]);
 
   /**
    * iPad 台前调度 / 分屏：系统会在窗口左上角画「红绿灯」按钮，盖住网页内容。

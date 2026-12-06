@@ -184,10 +184,21 @@ export function SideBarContainer(props: {
         // #3016 disable transition on ios mobile screen
         transition: isMobileScreen && isIOSMobile ? "none" : undefined,
       }}
+      /**
+       * 窄屏上侧边栏是覆盖层：点里面的对话 / 设置 / 面具之后自动收起，
+       * 否则会一直挡着内容。拖拽手柄和收起按钮带 data-sidebar-keep-open。
+       */
+      onClickCapture={(e) => {
+        if (!isMobileScreen) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("[data-sidebar-keep-open]")) return;
+        useLayoutStore.getState().setSidebarOpen(false);
+      }}
     >
       {children}
       <div
         className={styles["sidebar-drag"]}
+        data-sidebar-keep-open
         onPointerDown={(e) => onDragStart(e as any)}
       >
         <DragIcon />
