@@ -11,7 +11,14 @@ import LoadingIcon from "../icons/three-dots.svg";
 import { getCSSVar, useMobileScreen } from "../utils";
 
 import dynamic from "next/dynamic";
-import { Path, SlotID } from "../constant";
+import {
+  DEFAULT_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  NARROW_SIDEBAR_WIDTH,
+  Path,
+  SlotID,
+} from "../constant";
 import { ErrorBoundary } from "./error";
 import { TopClock } from "./top-clock";
 
@@ -26,7 +33,7 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { SideBar } from "./sidebar";
+import { SideBar, useHotKey, useSideBarWidth } from "./sidebar";
 import { useAppConfig } from "../store/config";
 import { AuthPage } from "./auth";
 import { getClientConfig } from "../config/client";
@@ -191,6 +198,31 @@ function Screen() {
   const shouldTightBorder =
     getClientConfig()?.isApp || (config.tightBorder && !isMobileScreen);
 
+  // 侧边栏宽度随时同步到 CSS 变量（收起时也要对，展开才不会算错）
+  useSideBarWidth();
+  // 快捷键（Alt+↑/↓ 切会话）以前挂在侧边栏上：现在侧边栏默认收起，
+  // 挂到常驻的 Screen 上，收起时也还能用。
+  useHotKey();
+
+  /**
+   * 侧边栏实际宽度（和 sidebar.tsx 里的规则保持一致）：
+   * 拖窄到 MIN 以下就固定成 NARROW_SIDEBAR_WIDTH。
+   *
+   * 这里**直接算成 px 内联到容器上**，不再依赖 `--sidebar-width` 这个全局变量：
+   * 之前变量一旦是旧值 / 100vw，内容区宽度就会算成 0，表现为「展开后一片空白，
+   * 拖一下侧边栏才恢复」。
+   */
+  const sidebarPx =
+    config.sidebarWidth < MIN_SIDEBAR_WIDTH
+      ? NARROW_SIDEBAR_WIDTH
+      : Math.min(
+          MAX_SIDEBAR_WIDTH,
+          config.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH,
+        );
+
+  const contentWidth =
+    isMobileScreen || !sidebarOpen ? "100%" : `calc(100% - ${sidebarPx}px)`;
+
   useEffect(() => {
     // 字体只是外观：首帧之后再拉，别占着启动时的网络/CPU
     runWhenIdle(loadAsyncGoogleFont, 2500);
@@ -260,6 +292,13 @@ function Screen() {
         [styles["tight-container"]]: shouldTightBorder,
         [styles["rtl-screen"]]: undefined,
       })}
+      style={
+        {
+          "--window-content-width": contentWidth,
+          // 容器自己也带一份，避免元素上的旧值盖住 documentElement 上的新值
+          "--sidebar-width": isMobileScreen ? "100vw" : `${sidebarPx}px`,
+        } as React.CSSProperties
+      }
     >
       {renderContent()}
     </div>

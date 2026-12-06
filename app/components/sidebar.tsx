@@ -129,18 +129,38 @@ export function useDragSideBar() {
   const shouldNarrow =
     !isMobileScreen && config.sidebarWidth < MIN_SIDEBAR_WIDTH;
 
-  useEffect(() => {
-    const barWidth = shouldNarrow
-      ? NARROW_SIDEBAR_WIDTH
-      : limit(config.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH);
-    const sideBarWidth = isMobileScreen ? "100vw" : `${barWidth}px`;
-    document.documentElement.style.setProperty("--sidebar-width", sideBarWidth);
-  }, [config.sidebarWidth, isMobileScreen, shouldNarrow]);
-
   return {
     onDragStart,
     shouldNarrow,
   };
+}
+
+/**
+ * 把当前侧边栏宽度同步到 CSS 变量 `--sidebar-width`。
+ *
+ * 以前这个副作用写在 `useDragSideBar` 里 —— 只有侧边栏挂载时才执行。
+ * 现在侧边栏默认收起，收起的状态下变量可能还是旧值（甚至 100vw），
+ * 一旦展开就会出现「内容区宽度算错、要拖一下才恢复」。所以放到常驻的
+ * Screen 里，任何状态都保证是对的。
+ */
+export function useSideBarWidth() {
+  const config = useAppConfig();
+  const isMobileScreen = useMobileScreen();
+  const shouldNarrow =
+    !isMobileScreen && config.sidebarWidth < MIN_SIDEBAR_WIDTH;
+
+  useEffect(() => {
+    const barWidth = shouldNarrow
+      ? NARROW_SIDEBAR_WIDTH
+      : Math.min(
+          MAX_SIDEBAR_WIDTH,
+          config.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH,
+        );
+    document.documentElement.style.setProperty(
+      "--sidebar-width",
+      isMobileScreen ? "100vw" : `${barWidth}px`,
+    );
+  }, [config.sidebarWidth, isMobileScreen, shouldNarrow]);
 }
 
 export function SideBarContainer(props: {
