@@ -1370,3 +1370,15 @@ body.dark .top-clock {
     font-size: 10px;
   }
 }
+
+/* ------------------ 侧边栏收起时的布局（配合 store/layout.ts） ------------------ */
+
+/* 没有侧边栏时，内容区占满整宽 */
+body.sidebar-collapsed {
+  --window-content-width: 100%;
+}
+
+/* 给左上角的「展开侧边栏」按钮让出位置，避免压住标题 / 返回键 */
+body.sidebar-collapsed .window-header {
+  padding-left: 52px;
+}

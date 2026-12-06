@@ -413,3 +413,58 @@
   pointer-events: none;
   box-shadow: 0 0 0 2px var(--white);
 }
+
+/* ------------------- 侧边栏默认收起（左上角按钮展开） ------------------- */
+
+/* 左上角的圆形菜单按钮 */
+.sidebar-fab {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 8px;
+  z-index: 30;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 50%;
+  background-color: var(--white);
+  color: var(--black);
+  border: var(--border-in-light);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+
+  &:hover {
+    background-color: var(--hover-color);
+  }
+}
+
+/* 遮罩：移动端点空白处收起侧边栏；桌面端不需要 */
+.sidebar-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 900;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+@media only screen and (min-width: 601px) {
+  .sidebar-backdrop {
+    display: none;
+  }
+}
+
+/* 收起按钮：贴在侧边栏标题行的右上角 */
+.sidebar-close {
+  position: absolute;
+  top: 16px;
+  right: 2px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background-color: var(--sidebar-item-color);
+  color: var(--sidebar-text-color);
+
+  &:hover {
+    background-color: var(--sidebar-hover-color);
+  }
+}

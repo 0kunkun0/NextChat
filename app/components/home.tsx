@@ -15,7 +15,10 @@ import { Path, SlotID } from "../constant";
 import { ErrorBoundary } from "./error";
 import { TopClock } from "./top-clock";
 
-import { getISOLang } from "../locales";
+import Locale, { getISOLang } from "../locales";
+import { IconButton } from "./button";
+import MenuIcon from "../icons/menu.svg";
+import { useLayoutStore } from "../store/layout";
 
 import {
   HashRouter as Router,
@@ -170,8 +173,16 @@ export function WindowContent(props: { children: React.ReactNode }) {
 function Screen() {
   const config = useAppConfig();
   const location = useLocation();
+  /**
+   * 侧边栏默认收起：左上角一个圆形按钮，点开才展开
+   * （参考 DeepSeek 官方 chat-demo 的交互）。
+   *
+   * 状态放在非持久化的 layout store 里：刷新页面就回到收起状态，
+   * 不会因为上次忘了关就一进来占着半屏。
+   */
+  const sidebarOpen = useLayoutStore((state) => state.sidebarOpen);
+  const setSidebarOpen = useLayoutStore((state) => state.setSidebarOpen);
   const isArtifact = location.pathname.includes(Path.Artifacts);
-  const isHome = location.pathname === Path.Home;
   const isAuth = location.pathname === Path.Auth;
   const isSd = location.pathname === Path.Sd;
   const isSdNew = location.pathname === Path.SdNew;
@@ -184,6 +195,17 @@ function Screen() {
     // 字体只是外观：首帧之后再拉，别占着启动时的网络/CPU
     runWhenIdle(loadAsyncGoogleFont, 2500);
   }, []);
+
+  /**
+   * 收起时给 body 打个 class：
+   *   - 让窗口内容占满整宽（否则会留一条侧边栏的空白）；
+   *   - 给页头左侧留出按钮位置，避免和标题 / 返回键叠在一起。
+   */
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.body.classList.toggle("sidebar-collapsed", !sidebarOpen);
+    return () => document.body.classList.remove("sidebar-collapsed");
+  }, [sidebarOpen]);
 
   if (isArtifact) {
     return (
@@ -198,11 +220,23 @@ function Screen() {
     if (isSdNew) return <Sd />;
     return (
       <>
-        <SideBar
-          className={clsx({
-            [styles["sidebar-show"]]: isHome,
-          })}
-        />
+        {sidebarOpen && <SideBar className={styles["sidebar-show"]} />}
+        {sidebarOpen && (
+          // 点空白处收起（桌面端侧边栏是布局的一部分，遮罩只在移动端起作用）
+          <div
+            className={styles["sidebar-backdrop"]}
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+        {!sidebarOpen && (
+          <IconButton
+            icon={<MenuIcon />}
+            className={styles["sidebar-fab"]}
+            aria={Locale.Home.OpenSidebar}
+            onClick={() => setSidebarOpen(true)}
+            shadow
+          />
+        )}
         <WindowContent>
           <Routes>
             <Route path={Path.Home} element={<Chat />} />

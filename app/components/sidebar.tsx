@@ -14,6 +14,7 @@ import DragIcon from "../icons/drag.svg";
 import DiscoveryIcon from "../icons/discovery.svg";
 import RealtimeIcon from "../icons/chat.svg";
 import ReloadIcon from "../icons/reload.svg";
+import CloseIcon from "../icons/close.svg";
 
 import Locale from "../locales";
 
@@ -37,6 +38,7 @@ import clsx from "clsx";
 import { isMcpEnabled } from "../mcp/actions";
 import { useRealtimeChatStore } from "../store/realtime";
 import { useAuthStore } from "../store/auth";
+import { useLayoutStore } from "../store/layout";
 
 const DISCOVERY = [
   { name: Locale.Plugin.Name, path: Path.Plugins },
@@ -180,8 +182,10 @@ export function SideBarHeader(props: {
   logo?: React.ReactNode;
   children?: React.ReactNode;
   shouldNarrow?: boolean;
+  /** 收起侧边栏（展开时左上角按钮的反向操作） */
+  onClose?: () => void;
 }) {
-  const { title, subTitle, logo, children, shouldNarrow } = props;
+  const { title, subTitle, logo, children, shouldNarrow, onClose } = props;
   return (
     <Fragment>
       <div
@@ -197,6 +201,15 @@ export function SideBarHeader(props: {
           <div className={styles["sidebar-sub-title"]}>{subTitle}</div>
         </div>
         <div className={clsx(styles["sidebar-logo"], "no-dark")}>{logo}</div>
+        {onClose && (
+          <IconButton
+            icon={<CloseIcon />}
+            className={styles["sidebar-close"]}
+            aria={Locale.Home.CloseSidebar}
+            onClick={onClose}
+            shadow
+          />
+        )}
       </div>
       {children}
     </Fragment>
@@ -285,6 +298,7 @@ export function SideBar(props: { className?: string }) {
         subTitle="ikun."
         logo={<ChatGptIcon />}
         shouldNarrow={shouldNarrow}
+        onClose={() => useLayoutStore.getState().setSidebarOpen(false)}
       >
         <div className={styles["sidebar-header-bar"]}>
           {config.showSidebarMask !== false && (

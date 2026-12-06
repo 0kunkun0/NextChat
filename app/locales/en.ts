@@ -320,6 +320,8 @@ const en: LocaleType = {
   },
   Home: {
     NewChat: "New Chat",
+    OpenSidebar: "Open sidebar",
+    CloseSidebar: "Close sidebar",
     DeleteChat: "Confirm to delete the selected conversation?",
     DeleteToast: "Chat Deleted",
     Revert: "Revert",
