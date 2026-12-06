@@ -252,6 +252,14 @@ function Screen() {
   }, [isMobileScreen]);
 
   /**
+   * 窄屏下切换页面（对话 / 实时聊天 / 设置…）后收起侧边栏：
+   * 侧边栏自己也有点击收起，这里是双保险（比如通过键盘/其它入口跳转）。
+   */
+  useEffect(() => {
+    if (isMobileScreen) useLayoutStore.getState().setSidebarOpen(false);
+  }, [location.pathname, isMobileScreen]);
+
+  /**
    * iPad 台前调度 / 分屏：系统会在窗口左上角画「红绿灯」按钮，盖住网页内容。
    * 打个 body class，让 CSS 给这块系统区域留位置（标题右移、按钮挪到红绿灯右边）。
    */

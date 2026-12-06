@@ -186,13 +186,19 @@ export function SideBarContainer(props: {
       }}
       /**
        * 窄屏上侧边栏是覆盖层：点里面的对话 / 设置 / 面具之后自动收起，
-       * 否则会一直挡着内容。拖拽手柄和收起按钮带 data-sidebar-keep-open。
+       * 否则会一直挡着内容。拖拽手柄带 data-sidebar-keep-open。
+       *
+       * 必须在**冒泡阶段 + 延后一帧**收起：捕获阶段就卸载侧边栏的话，
+       * 里面的 <Link> / onClick 还没执行，点击就“点了没反应”
+       * （会话不切换、实时聊天不跳转）。
        */
-      onClickCapture={(e) => {
+      onClick={(e) => {
         if (!isMobileScreen) return;
         const target = e.target as HTMLElement | null;
         if (target?.closest("[data-sidebar-keep-open]")) return;
-        useLayoutStore.getState().setSidebarOpen(false);
+        window.setTimeout(() => {
+          useLayoutStore.getState().setSidebarOpen(false);
+        }, 0);
       }}
     >
       {children}
