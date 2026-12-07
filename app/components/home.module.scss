@@ -71,11 +71,26 @@
     display: flex;
     margin-bottom: 20px;
 
-    .sidebar-bar-button {
+    /*
+     * 注意：实时聊天按钮外面包了一层 `.sidebar-bar-button-wrap`（为了挂未读红点），
+     * 所以间距 / 均分规则必须同时作用于 wrap，否则它会和相邻按钮贴在一起。
+     */
+    .sidebar-bar-button,
+    .sidebar-bar-button-wrap {
       flex-grow: 1;
 
       &:not(:last-child) {
         margin-right: 10px;
+      }
+    }
+
+    /* wrap 里的按钮撑满 wrap，保证和别的按钮一样宽 */
+    .sidebar-bar-button-wrap {
+      display: flex;
+
+      .sidebar-bar-button {
+        flex: 1;
+        margin-right: 0;
       }
     }
   }
@@ -295,10 +310,20 @@
   .sidebar-header-bar {
     flex-direction: column;
 
-    .sidebar-bar-button {
+    .sidebar-bar-button,
+    .sidebar-bar-button-wrap {
       &:not(:last-child) {
         margin-right: 0;
         margin-bottom: 10px;
+      }
+    }
+
+    .sidebar-bar-button-wrap {
+      display: block;
+
+      .sidebar-bar-button {
+        width: 100%;
+        margin-bottom: 0;
       }
     }
   }
@@ -445,16 +470,22 @@
 
 /* ------------------- 侧边栏默认收起（左上角按钮展开） ------------------- */
 
-/* 左上角的圆形菜单按钮 */
-.sidebar-fab {
+/* 左上角圆形菜单按钮的定位容器（未读红点也挂在这里） */
+.sidebar-fab-wrap {
   position: absolute;
   /*
-   * 与页头标题首行垂直居中对齐：
-   * header padding-top 14px + 标题行高 24px / 2 - 按钮半径 15px = 11px
+   * top 由 JS 量页头（.window-header）的实际高度后写进 --sidebar-fab-top，
+   * 保证按钮中心与页头垂直中心对齐（页头高度会随副标题 / iPad 留白变化）。
+   * 兜底值用于首帧还没量到的时候。
    */
-  top: calc(env(safe-area-inset-top, 0px) + 11px);
+  top: var(--sidebar-fab-top, calc(env(safe-area-inset-top, 0px) + 11px));
   left: 10px;
   z-index: 30;
+}
+
+/* 圆形菜单按钮本身 */
+.sidebar-fab {
+  position: relative;
   width: 30px;
   height: 30px;
   min-width: 30px;
@@ -468,6 +499,25 @@
   &:hover {
     background-color: var(--hover-color);
   }
+}
+
+/* 收起侧边栏时，实时聊天的未读红点挂在菜单按钮上 */
+.sidebar-fab-badge {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e5484d;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--white);
 }
 
 /* 遮罩：移动端点空白处收起侧边栏；桌面端不需要 */
@@ -507,7 +557,7 @@
   padding-top: 52px;
 }
 
-:global(body.ipad-windowed) .sidebar-fab {
+/* iPad 台前调度：按钮右移避开红绿灯（top 仍由 --sidebar-fab-top 决定） */
+:global(body.ipad-windowed) .sidebar-fab-wrap {
   left: calc(env(safe-area-inset-left, 0px) + 84px);
-  top: calc(env(safe-area-inset-top, 0px) + 11px);
 }

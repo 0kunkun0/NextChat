@@ -26,6 +26,7 @@ import Locale, { getISOLang } from "../locales";
 import { IconButton } from "./button";
 import MenuIcon from "../icons/menu.svg";
 import { useLayoutStore } from "../store/layout";
+import { useRealtimeChatStore } from "../store/realtime";
 
 import {
   HashRouter as Router,
@@ -189,6 +190,8 @@ function Screen() {
    */
   const sidebarOpen = useLayoutStore((state) => state.sidebarOpen);
   const setSidebarOpen = useLayoutStore((state) => state.setSidebarOpen);
+  // 收起侧边栏时未读红点挂在左上角按钮上
+  const unread = useRealtimeChatStore((state) => state.unread);
   const isArtifact = location.pathname.includes(Path.Artifacts);
   const isAuth = location.pathname === Path.Auth;
   const isSd = location.pathname === Path.Sd;
@@ -255,6 +258,45 @@ function Screen() {
    * 窄屏下切换页面（对话 / 实时聊天 / 设置…）后收起侧边栏：
    * 侧边栏自己也有点击收起，这里是双保险（比如通过键盘/其它入口跳转）。
    */
+
+  /**
+   * 左上角展开按钮：把它的中心对齐到「页头」的垂直中心。
+   *
+   * 页头高度不固定（有没有副标题、iPad 台前调度有没有留白，都会变），
+   * 写死 top 永远对不齐，所以直接量一次并监听尺寸变化。
+   */
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const align = () => {
+      const container = containerRef.current;
+      const header = container?.querySelector(
+        ".window-header",
+      ) as HTMLElement | null;
+      if (!container || !header) return;
+      const containerRect = container.getBoundingClientRect();
+      const headerRect = header.getBoundingClientRect();
+      // 按钮 30px：top = 页头中心 - 15
+      const top =
+        headerRect.top - containerRect.top + headerRect.height / 2 - 15;
+      container.style.setProperty(
+        "--sidebar-fab-top",
+        `${Math.max(4, Math.round(top))}px`,
+      );
+    };
+    align();
+    const header = containerRef.current?.querySelector(
+      ".window-header",
+    ) as HTMLElement | null;
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(align) : null;
+    if (header && observer) observer.observe(header);
+    window.addEventListener("resize", align);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", align);
+    };
+  }, [location.pathname, sidebarOpen, isMobileScreen, config.showChatSubTitle]);
   useEffect(() => {
     if (isMobileScreen) useLayoutStore.getState().setSidebarOpen(false);
   }, [location.pathname, isMobileScreen]);
@@ -305,13 +347,27 @@ function Screen() {
           />
         )}
         {!sidebarOpen && (
-          <IconButton
-            icon={<MenuIcon />}
-            className={styles["sidebar-fab"]}
-            aria={Locale.Home.OpenSidebar}
-            onClick={() => setSidebarOpen(true)}
-            shadow
-          />
+          <div className={styles["sidebar-fab-wrap"]}>
+            <IconButton
+              icon={<MenuIcon />}
+              className={styles["sidebar-fab"]}
+              aria={Locale.Home.OpenSidebar}
+              onClick={() => setSidebarOpen(true)}
+              shadow
+            />
+            {/*
+              收起时把实时聊天的未读红点挂在这个按钮上：
+              不然侧边栏一收，红点就看不见了，"实时"也就没意义了。
+            */}
+            {unread > 0 && (
+              <span
+                className={styles["sidebar-fab-badge"]}
+                aria-label={Locale.Realtime.Unread(unread)}
+              >
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
+          </div>
         )}
         <WindowContent>
           <Routes>
@@ -332,6 +388,7 @@ function Screen() {
 
   return (
     <div
+      ref={containerRef}
       className={clsx(styles.container, {
         [styles["tight-container"]]: shouldTightBorder,
         [styles["rtl-screen"]]: undefined,
