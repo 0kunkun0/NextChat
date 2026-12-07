@@ -292,7 +292,11 @@ function Screen() {
     if (isSdNew) return <Sd />;
     return (
       <>
-        {sidebarOpen && <SideBar className={styles["sidebar-show"]} />}
+        {/*
+          侧边栏常驻挂载（不能条件渲染）：条件渲染是「一次性出现」，CSS 过渡动画
+          根本没机会播放。收起时用负 margin / 位移把它滑出容器，配合 transition。
+        */}
+        <SideBar className={sidebarOpen ? styles["sidebar-show"] : undefined} />
         {sidebarOpen && (
           // 点空白处收起（桌面端侧边栏是布局的一部分，遮罩只在移动端起作用）
           <div

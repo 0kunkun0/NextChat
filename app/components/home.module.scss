@@ -49,7 +49,23 @@
   flex-direction: column;
   box-shadow: inset -2px 0px 2px 0px rgb(0, 0, 0, 0.05);
   position: relative;
-  transition: width ease 0.05s;
+  flex: 0 0 auto;
+
+  /**
+   * 收起 / 展开用位移做动画：
+   *   - 桌面端：负 margin 把它滑出容器（容器 overflow: hidden 会裁掉）；
+   *   - 移动端：left 从 -100% 滑到 0。
+   * 常驻挂载 + transition 才有平滑过渡。
+   */
+  transition:
+    margin-left 0.25s ease,
+    left 0.25s ease,
+    transform 0.25s ease;
+
+  /* 收起状态：避免被 Tab 聚焦 / 误点 */
+  &:not(.sidebar-show) {
+    pointer-events: none;
+  }
 
   .sidebar-header-bar {
     display: flex;
@@ -112,6 +128,19 @@
   height: 100%;
   display: flex;
   flex-direction: column;
+  /* 侧边栏展开/收起时，内容区跟着平滑变化 */
+  transition: width 0.25s ease;
+}
+
+/* 桌面端：收起状态用负 margin 把侧边栏滑出容器（容器 overflow: hidden 会裁掉） */
+@media only screen and (min-width: 601px) {
+  .sidebar {
+    margin-left: calc(-1 * var(--sidebar-width));
+  }
+
+  .sidebar-show {
+    margin-left: 0;
+  }
 }
 
 .mobile {
@@ -419,12 +448,16 @@
 /* 左上角的圆形菜单按钮 */
 .sidebar-fab {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
-  left: 8px;
+  /*
+   * 与页头标题首行垂直居中对齐：
+   * header padding-top 14px + 标题行高 24px / 2 - 按钮半径 15px = 11px
+   */
+  top: calc(env(safe-area-inset-top, 0px) + 11px);
+  left: 10px;
   z-index: 30;
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
   padding: 0;
   border-radius: 50%;
   background-color: var(--white);
@@ -476,5 +509,5 @@
 
 :global(body.ipad-windowed) .sidebar-fab {
   left: calc(env(safe-area-inset-left, 0px) + 84px);
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  top: calc(env(safe-area-inset-top, 0px) + 11px);
 }
