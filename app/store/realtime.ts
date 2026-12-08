@@ -64,6 +64,23 @@ export const useRealtimeChatStore = create<RealtimeChatState>((set, get) => ({
     }
 
     try {
+      /**
+       * 先「探」一下：只问条数 / 最新时间（几十字节）。
+       * 没有比我上次已读更新的消息，就完全不用拉列表 ——
+       * 以前每 30 秒都要读回 15 条消息只为数个数，一天就是几 MB。
+       */
+      const since = get().lastSeenAt;
+      const probeRes = await fetch(`/api/realtime?probe=1&after=${since}`, {
+        cache: "no-store",
+      });
+      if (!probeRes.ok) return;
+      const probe = await probeRes.json().catch(() => null);
+      if (probe?.hasNew !== true) {
+        if (get().unread !== 0) set({ unread: 0 });
+        return;
+      }
+
+      // 确实有新消息：这时才把最近 15 条拉回来数未读
       const res = await fetch("/api/realtime?limit=15", { cache: "no-store" });
       if (!res.ok) return;
 
@@ -71,7 +88,6 @@ export const useRealtimeChatStore = create<RealtimeChatState>((set, get) => ({
       const messages: Array<{ author?: string; createdAt?: number }> =
         Array.isArray(data?.messages) ? data.messages : [];
 
-      const since = get().lastSeenAt;
       const unread = messages.filter(
         (message) =>
           message.author &&

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
   buildRealtimeMessage,
+  getRealtimeCursor,
   listRealtimeMessages,
   newAttachmentId,
   storeRealtimeImages,
@@ -46,6 +47,35 @@ export async function GET(req: NextRequest) {
   const beforeParam = req.nextUrl.searchParams.get("before");
   const before = beforeParam ? Number(beforeParam) : NaN;
   const beforeTs = Number.isFinite(before) && before > 0 ? before : null;
+
+  /**
+   * 只探不取：`?probe=1` 只回「条数 + 最新时间 + 有没有未读」。
+   *
+   * 未读红点轮询只需要这几个数字（几十字节），以前却把 15 条消息
+   * （几 KB）读回来只为数个数 —— 客户端挂着页面一天就是几 MB。
+   */
+  if (req.nextUrl.searchParams.get("probe") === "1") {
+    const afterParam = Number(req.nextUrl.searchParams.get("after"));
+    const after =
+      Number.isFinite(afterParam) && afterParam > 0 ? afterParam : 0;
+    try {
+      const cursor = await getRealtimeCursor();
+      return NextResponse.json(
+        {
+          length: cursor.length,
+          latestAt: cursor.latestAt,
+          hasNew: cursor.latestAt > after,
+        },
+        { headers: { "cache-control": "no-store" } },
+      );
+    } catch (e) {
+      console.error("[Realtime] failed to probe", e);
+      return NextResponse.json(
+        { error: "storage-unavailable" },
+        { status: 503 },
+      );
+    }
+  }
 
   try {
     /**

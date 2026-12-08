@@ -426,6 +426,10 @@ export async function cleanupRealtime(
 const LIST_CACHE_MS = 2000;
 let lengthCache: { at: number; value: number } | null = null;
 let snapshotCache: { at: number; messages: RealtimeMessage[] } | null = null;
+let cursorCache: {
+  at: number;
+  value: { length: number; latestAt: number };
+} | null = null;
 
 /** 当前消息条数（带 2 秒缓存，多客户端共享） */
 export async function getRealtimeLength(): Promise<number> {
@@ -436,6 +440,34 @@ export async function getRealtimeLength(): Promise<number> {
   const raw = await redisCommand(["LLEN", REALTIME_LIST_KEY]);
   const value = typeof raw === "number" ? raw : Number(raw) || 0;
   lengthCache = { at: now, value };
+  return value;
+}
+
+/**
+ * 列表长度 + 最新一条时间的「令牌」（LLEN + LINDEX，几十字节）。
+ *
+ * 轮询只需要知道「有没有新消息」，不需要内容：以前每 30 秒把 15 条消息
+ * （几 KB）读回来只为数个数，一天就是几 MB。
+ */
+export async function getRealtimeCursor(): Promise<{
+  length: number;
+  latestAt: number;
+}> {
+  const now = Date.now();
+  if (cursorCache && now - cursorCache.at < LIST_CACHE_MS) {
+    return cursorCache.value;
+  }
+
+  const [lenRaw, headRaw] = await redisPipeline([
+    ["LLEN", REALTIME_LIST_KEY],
+    ["LINDEX", REALTIME_LIST_KEY, 0],
+  ]);
+  const length = Number((lenRaw as any)?.result ?? lenRaw) || 0;
+  const head =
+    (headRaw as any)?.result ?? (typeof headRaw === "string" ? headRaw : null);
+  const parsed = typeof head === "string" ? parseRealtimeMessage(head) : null;
+  const value = { length, latestAt: parsed?.createdAt ?? 0 };
+  cursorCache = { at: now, value };
   return value;
 }
 
@@ -456,6 +488,7 @@ export async function getRealtimeSnapshot(
 export function invalidateRealtimeCache(): void {
   lengthCache = null;
   snapshotCache = null;
+  cursorCache = null;
 }
 
 export async function listRealtimeMessages(

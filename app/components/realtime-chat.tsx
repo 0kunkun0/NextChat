@@ -324,9 +324,30 @@ export function RealtimeChat(
     let failures = 0;
     let disposed = false;
 
+    /**
+     * 轮询兜底也要「先探再取」：只问条数 / 最新时间（几十字节），
+     * 没变化就不拉列表。SSE 正常工作时会同时跑一个慢速探测（不拉内容），
+     * 所以就算 SSE 被反代缓住，也不会像以前那样每 2.5 秒全量拉一次。
+     */
+    let lastLatestAt = 0;
+    const pollOnce = async () => {
+      if (disposed) return;
+      try {
+        const res = await fetch(`/api/realtime?probe=1&after=${lastLatestAt}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (typeof data?.latestAt === "number") lastLatestAt = data.latestAt;
+        if (data?.hasNew === true) await fetchMessages();
+      } catch {
+        // 网络抖动：下一轮再试
+      }
+    };
+
     const startPolling = () => {
       if (timer || disposed) return;
-      timer = setInterval(() => void fetchMessages(), POLL_INTERVAL);
+      timer = setInterval(() => void pollOnce(), POLL_INTERVAL);
     };
 
     if (typeof EventSource !== "undefined") {
@@ -340,6 +361,9 @@ export function RealtimeChat(
               ? data.messages
               : [];
             if (incoming.length) {
+              const newest = incoming[incoming.length - 1];
+              if (newest?.createdAt) lastLatestAt = newest.createdAt;
+
               setMessages((prev) => {
                 const map = new Map<string, RealtimeMessage>();
                 for (const item of [...prev, ...incoming]) {
@@ -371,8 +395,9 @@ export function RealtimeChat(
       }
     }
 
-    startPolling(); // 兜底：SSE 建立前也能拉一次增量
-    const onFocus = () => void fetchMessages();
+    // 兜底：SSE 没建起来 / 被中间层缓冲时也能靠轻量探测拿到新消息
+    startPolling();
+    const onFocus = () => void pollOnce();
     window.addEventListener("focus", onFocus);
 
     return () => {

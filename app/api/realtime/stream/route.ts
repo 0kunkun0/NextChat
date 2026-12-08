@@ -50,10 +50,18 @@ export async function GET(req: NextRequest) {
 
       /**
        * 每次只问「现在有几条」（LLEN，几个字节）；条数变了才真的拉列表。
-       * 另外每 60 秒强制同步一次，避免条数不变但内容被清理（trim）的情况漏掉。
+       *
+       * ⚠️ 这里以前还有「每 60 秒强制全量同步一次」——那是纯浪费：
+       * 50 条消息约 15KB，60 秒一次 = 每小时 900KB/人，一天 21MB/人，
+       * 几个人开着页面一周就是几百 MB 到 GB（Upstash 免费额度 10GB/月）。
+       * 现在只在以下情况拉全量：
+       *   1. 建立连接后的第一次；
+       *   2. 条数发生变化（有新消息，或被 LTRIM 截断）；
+       *   3. 每 10 分钟兜底一次（防止客户端离线太久漏了状态）。
        */
       let lastLength = -1;
       let lastFullSync = 0;
+      const FULL_SYNC_FALLBACK_MS = 10 * 60 * 1000;
 
       const push = async () => {
         if (closed) return;
@@ -61,9 +69,9 @@ export async function GET(req: NextRequest) {
           const length = await getRealtimeLength();
           const now = Date.now();
           const needFull =
+            lastLength < 0 ||
             length !== lastLength ||
-            now - lastFullSync > 60_000 ||
-            lastLength < 0;
+            now - lastFullSync > FULL_SYNC_FALLBACK_MS;
           if (!needFull) return;
 
           const messages = (await getRealtimeSnapshot(50)).map(
@@ -77,7 +85,7 @@ export async function GET(req: NextRequest) {
         }
       };
 
-      // 先推一次历史，再定时推增量（客户端自己按 id 去重）
+      // 先推一次历史，再定时探测（客户端自己按 id 去重）
       void push();
       timer = setInterval(() => void push(), PUSH_INTERVAL);
 
