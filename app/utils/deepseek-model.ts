@@ -82,3 +82,24 @@ export function withThinkingDisabled<T extends Record<string, any>>(
   }
   return { body: { ...body, thinking: { type: "disabled" } }, changed: true };
 }
+
+/**
+ * DeepSeek Chat Completions 允许的最大输出 token 数。
+ *
+ * 官方文档：`max_tokens` 取值范围 1 ~ 384K（393216）。
+ * 不传时非思考模式默认 8K、思考模式默认 64K —— 想输出超长内容必须显式传，
+ * 但传超过 393216 会被直接拒绝，所以这里统一收敛。
+ */
+export const DEEPSEEK_MAX_OUTPUT_TOKENS = 393_216;
+
+/**
+ * 把设置里的「最大 Token 数」收敛成可以发给 DeepSeek 的 `max_tokens`。
+ *
+ * - 0 / 负数 / 非数字 → undefined（不传，用服务端默认值）；
+ * - 超过上限 → 截到 393216。
+ */
+export function resolveDeepSeekMaxTokens(value: unknown): number | undefined {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
+  return Math.min(Math.floor(parsed), DEEPSEEK_MAX_OUTPUT_TOKENS);
+}

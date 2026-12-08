@@ -1197,7 +1197,8 @@ const en: LocaleType = {
     },
     MaxTokens: {
       Title: "Max Tokens",
-      SubTitle: "Maximum length of input tokens and generated tokens",
+      SubTitle:
+        "Maximum length of input tokens and generated tokens. DeepSeek allows 1–393216 (defaults to 8K in non-thinking mode, raise it for long outputs)",
     },
     PresencePenalty: {
       Title: "Presence Penalty",

@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/app/api/auth";
 import { isModelNotavailableInServer } from "@/app/utils/model";
 import {
+  DEEPSEEK_MAX_OUTPUT_TOKENS,
   normalizeDeepSeekModel,
   withThinkingDisabled,
 } from "@/app/utils/deepseek-model";
@@ -135,6 +136,19 @@ async function request(req: NextRequest) {
           Object.assign(jsonBody, withThinking.body);
           touched = true;
         }
+      }
+
+      /**
+       * 兜底：老客户端可能传了超过 DeepSeek 上限的 max_tokens（0~384K），
+       * 超了直接 400，这里统一收敛到 393216。
+       */
+      const rawMaxTokens = Number((jsonBody as any)?.max_tokens);
+      if (
+        Number.isFinite(rawMaxTokens) &&
+        rawMaxTokens > DEEPSEEK_MAX_OUTPUT_TOKENS
+      ) {
+        (jsonBody as any).max_tokens = DEEPSEEK_MAX_OUTPUT_TOKENS;
+        touched = true;
       }
 
       if (touched) bodyText = JSON.stringify(jsonBody);

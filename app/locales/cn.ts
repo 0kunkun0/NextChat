@@ -1166,7 +1166,8 @@ const cn = {
     },
     MaxTokens: {
       Title: "单次回复限制 (max_tokens)",
-      SubTitle: "单次交互所用的最大 Token 数",
+      SubTitle:
+        "单次交互所用的最大 Token 数。DeepSeek 范围 1~393216（不设置时非思考模式默认只有 8K，超长输出记得调大）",
     },
     PresencePenalty: {
       Title: "话题新鲜度 (presence_penalty)",

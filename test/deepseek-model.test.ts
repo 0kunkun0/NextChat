@@ -7,6 +7,8 @@ import {
   isLegacyDeepSeekModel,
   normalizeDeepSeekModel,
   withThinkingDisabled,
+  DEEPSEEK_MAX_OUTPUT_TOKENS,
+  resolveDeepSeekMaxTokens,
 } from "../app/utils/deepseek-model";
 
 describe("DeepSeek 模型名兼容", () => {
@@ -126,5 +128,28 @@ describe("withThinkingDisabled（思考模式默认关闭）", () => {
   test("空对象 / 非对象不炸", () => {
     expect(withThinkingDisabled({} as any).changed).toBe(true);
     expect(withThinkingDisabled(null as any).changed).toBe(false);
+  });
+});
+
+describe("resolveDeepSeekMaxTokens（最大输出限制）", () => {
+  test("正常值原样返回", () => {
+    expect(resolveDeepSeekMaxTokens(65536)).toBe(65536);
+    expect(resolveDeepSeekMaxTokens("8192")).toBe(8192);
+  });
+
+  test("超过 393216 自动截断（DeepSeek 上限）", () => {
+    expect(resolveDeepSeekMaxTokens(512000)).toBe(DEEPSEEK_MAX_OUTPUT_TOKENS);
+    expect(DEEPSEEK_MAX_OUTPUT_TOKENS).toBe(393_216);
+  });
+
+  test("0 / 负数 / 非数字 → 不传（用服务端默认值）", () => {
+    expect(resolveDeepSeekMaxTokens(0)).toBeUndefined();
+    expect(resolveDeepSeekMaxTokens(-1)).toBeUndefined();
+    expect(resolveDeepSeekMaxTokens("abc")).toBeUndefined();
+    expect(resolveDeepSeekMaxTokens(undefined)).toBeUndefined();
+  });
+
+  test("小数向下取整", () => {
+    expect(resolveDeepSeekMaxTokens(2048.9)).toBe(2048);
   });
 });

@@ -1,7 +1,10 @@
 "use client";
 // azure and openai, using same models. so using same LLMApi.
 import { preProcessImageContent } from "@/app/utils/chat";
-import { normalizeDeepSeekModel } from "@/app/utils/deepseek-model";
+import {
+  normalizeDeepSeekModel,
+  resolveDeepSeekMaxTokens,
+} from "@/app/utils/deepseek-model";
 import { normalizeTokenUsage } from "@/app/utils/token-usage";
 import { ApiPath, DEEPSEEK_BASE_URL, DeepSeek } from "@/app/constant";
 import {
@@ -141,9 +144,20 @@ export class DeepSeekApi implements LLMApi {
       presence_penalty: modelConfig.presence_penalty,
       frequency_penalty: modelConfig.frequency_penalty,
       top_p: modelConfig.top_p,
-      // max_tokens: Math.max(modelConfig.max_tokens, 1024),
-      // Please do not ask me why not send max_tokens, no reason, this param is just shit, I dont want to explain anymore.
     };
+
+    /**
+     * 最大输出长度。
+     *
+     * DeepSeek 的 Chat Completions 用 `max_tokens`（不是 Responses API 的
+     * `max_output_tokens`），范围 1 ~ 384K；不传时非思考模式默认只有 8K ——
+     * 这就是「生成超长列表被截断」的原因。
+     * 这里把设置里的「最大 Token 数」带上（超过 393216 自动截断）。
+     */
+    const maxTokens = resolveDeepSeekMaxTokens(modelConfig.max_tokens);
+    if (maxTokens) {
+      requestPayload.max_tokens = maxTokens;
+    }
 
     /**
      * 显式关闭思考模式。
