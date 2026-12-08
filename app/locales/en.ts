@@ -206,6 +206,10 @@ const en: LocaleType = {
       VariantNext: "Next Reply",
       Regenerate: "Regenerate",
       ContinueGenerate: "Continue",
+      ContinueFallback:
+        "Prefix completion was rejected; continuing with a plain continuation instead",
+      ContinueFallbackPrompt:
+        "Continue directly after the existing text below. Do not repeat what is already written and do not restart:",
       ContinueUnsupported:
         "This model does not support continuation (only DeepSeek prefix completion)",
       RefreshCache: "Refresh cache",

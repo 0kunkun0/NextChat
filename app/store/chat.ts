@@ -1232,6 +1232,56 @@ export const useChatStore = createPersistStore(
         last.role = "assistant";
         last.content = prefix;
 
+        /**
+         * 前缀补全（Beta 接口）失败时自动降级成「普通续写」。
+         *
+         * DeepSeek 的 beta 前缀补全经常直接拒绝（比如超长内容会返回
+         * `Content Exists Risk`），但同样的对话「重新生成」是没问题的。
+         * 这里在失败时把最后那条 assistant 前缀换成一个用户指令，
+         * 带上已写内容的**末尾一小段**让模型接着写，写出来的部分仍然
+         * 追加在原有内容后面（flush 里是 prefix + botMessage.content）。
+         */
+        let fallbackStarted = false;
+        const startFallback = () => {
+          if (fallbackStarted) return;
+          fallbackStarted = true;
+
+          // 清掉 chatWithApi 追加的错误文本，重新进入“生成中”
+          botMessage.content = "";
+          botMessage.isError = false;
+          botMessage.streaming = true;
+          flush();
+
+          showToast(Locale.Chat.Actions.ContinueFallback);
+
+          const tail = prefix.slice(-4000);
+          const fallbackMessages = sendMessages.slice(0, -1).concat([
+            createMessage({
+              role: "user",
+              content: `${Locale.Chat.Actions.ContinueFallbackPrompt}\n\n---\n${tail}\n---`,
+            }) as RequestMessage,
+          ]);
+
+          get().chatWithApi({
+            session,
+            sendMessages: fallbackMessages,
+            modelConfig,
+            botMessage,
+            trackingId: target.id,
+            flush,
+            onFinishMessage: () => {
+              get().updateTargetSession(session, (session) => {
+                const message = session.messages.find(
+                  (m) => m.id === target.id,
+                );
+                if (!message) return;
+                message.isComplete = true;
+                session.messages = session.messages.concat();
+              });
+            },
+          });
+        };
+
         get().chatWithApi({
           session,
           sendMessages,
@@ -1240,6 +1290,11 @@ export const useChatStore = createPersistStore(
           trackingId: target.id,
           prefix: true,
           flush,
+          // 前缀补全报错（内容审核 / 接口不支持）→ 自动降级
+          onError: (_error, isAborted) => {
+            if (isAborted) return;
+            startFallback();
+          },
           // 续写成功就标记为已完成；用户仍可在编辑里重新取消勾选
           onFinishMessage: () => {
             get().updateTargetSession(session, (session) => {

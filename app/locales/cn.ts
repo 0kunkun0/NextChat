@@ -200,6 +200,10 @@ const cn = {
       Regenerate: "重新生成",
       ContinueGenerate: "继续生成",
       ContinueUnsupported: "当前模型不支持继续生成（仅 DeepSeek 支持前缀补全）",
+      ContinueFallback:
+        "前缀补全被接口拒绝，已改用普通续写（末尾可能略有重复）",
+      ContinueFallbackPrompt:
+        "请紧接着下面已有的内容继续输出，不要重复已经写过的部分，也不要重新开头：",
       RefreshCache: "刷新缓存",
       Debug: "原始数据",
       UploadSession: "上传这条会话",
