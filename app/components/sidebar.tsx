@@ -307,9 +307,10 @@ export function SideBar(props: { className?: string }) {
     }
 
     void useRealtimeChatStore.getState().pollUnread();
+    // 30 秒一次就够“实时”了；后台标签页不轮询（省 Upstash 流量）
     const timer = setInterval(
       () => void useRealtimeChatStore.getState().pollUnread(),
-      20000,
+      30000,
     );
     return () => clearInterval(timer);
   }, [username, location.pathname]);

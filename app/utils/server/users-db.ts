@@ -177,11 +177,43 @@ export function usersDbConfig(): { url: string; token: string } | null {
 }
 
 /** 读用户库；key 不存在时返回空库 */
+/**
+ * 用户库的短缓存（3 秒）。
+ *
+ * 每次聊天请求都会走 `computeQuota` → 读整个用户库 JSON；账号多的时候
+ * 每请求几 KB 到几十 KB，一天下来很可观（Upstash 按流量计费）。
+ * 3 秒内的重复读取直接复用，写库时同步更新缓存。
+ *
+ * 只用默认 fetch（真实网络）时缓存；测试注入 fetch 时不缓存，保证可测。
+ */
+const DB_CACHE_MS = 3000;
+let readCache: { at: number; db: UsersDb } | null = null;
+
+export function invalidateUsersDbCache(): void {
+  readCache = null;
+}
+
+function cloneDb(db: UsersDb): UsersDb {
+  try {
+    return JSON.parse(JSON.stringify(db)) as UsersDb;
+  } catch {
+    return db;
+  }
+}
+
 export async function readUsersDb(
   fetchImpl: typeof fetch = fetch,
 ): Promise<UsersDb> {
   const config = usersDbConfig();
   if (!config) return emptyDb();
+
+  if (
+    fetchImpl === fetch &&
+    readCache &&
+    Date.now() - readCache.at < DB_CACHE_MS
+  ) {
+    return cloneDb(readCache.db);
+  }
 
   const res = await fetchImpl(
     `${config.url}/get/${encodeURIComponent(USERS_DB_KEY)}`,
@@ -199,7 +231,11 @@ export async function readUsersDb(
 
   try {
     const parsed = JSON.parse(raw);
-    return normalizeDb(parsed);
+    const db = normalizeDb(parsed);
+    if (fetchImpl === fetch) {
+      readCache = { at: Date.now(), db: cloneDb(db) };
+    }
+    return db;
   } catch {
     throw new Error("USERS_DB_CORRUPT");
   }
@@ -225,6 +261,11 @@ export async function writeUsersDb(
   );
   if (!res.ok) {
     throw new Error(`UPSTASH_SET_${res.status}`);
+  }
+
+  // 写成功：缓存直接更新成刚写进去的内容，后续 3 秒的读不会再打 Upstash
+  if (fetchImpl === fetch) {
+    readCache = { at: Date.now(), db: cloneDb(db) };
   }
 }
 

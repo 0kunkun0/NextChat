@@ -48,7 +48,24 @@ export async function GET(req: NextRequest) {
   const beforeTs = Number.isFinite(before) && before > 0 ? before : null;
 
   try {
-    const all = await listRealtimeMessages(REALTIME_MAX_MESSAGES);
+    /**
+     * 按需读：以前不管 limit 多少都先把 200 条全读回来，未读轮询每 20 秒
+     * 一次就是几万字节的 Upstash 流量。现在从 limit+1 条开始，
+     * 只有要翻更早的历史（带 before）时才逐步加倍。
+     */
+    let readCount = Math.min(REALTIME_MAX_MESSAGES, limit + 1);
+    let all = await listRealtimeMessages(readCount);
+
+    while (
+      beforeTs !== null &&
+      all[0] &&
+      all[0].createdAt >= beforeTs &&
+      readCount < REALTIME_MAX_MESSAGES
+    ) {
+      readCount = Math.min(REALTIME_MAX_MESSAGES, readCount * 2);
+      all = await listRealtimeMessages(readCount);
+    }
+
     const messages = takeMessagesBefore(all, beforeTs, limit)
       .map(stripInlineImages)
       .filter(Boolean);

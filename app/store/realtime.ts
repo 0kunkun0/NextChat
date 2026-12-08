@@ -54,6 +54,9 @@ export const useRealtimeChatStore = create<RealtimeChatState>((set, get) => ({
   },
 
   async pollUnread() {
+    // 页面在后台时不用轮询：回来时会立刻再问一次
+    if (typeof document !== "undefined" && document.hidden) return;
+
     const me = useAuthStore.getState().username;
     if (!me) {
       if (get().unread !== 0) set({ unread: 0 });
@@ -61,7 +64,7 @@ export const useRealtimeChatStore = create<RealtimeChatState>((set, get) => ({
     }
 
     try {
-      const res = await fetch("/api/realtime?limit=30", { cache: "no-store" });
+      const res = await fetch("/api/realtime?limit=15", { cache: "no-store" });
       if (!res.ok) return;
 
       const data = await res.json().catch(() => null);

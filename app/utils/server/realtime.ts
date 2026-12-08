@@ -414,6 +414,50 @@ export async function cleanupRealtime(
 }
 
 /** 读最近 N 条消息（时间升序，方便直接打印） */
+/**
+ * 消息列表的短缓存。
+ *
+ * SSE 每个在线客户端以前每 2 秒都会 LRANGE 50 条 —— 一天下来就是几百 MB
+ * 的 Upstash 流量（免费额度 10GB/月，很容易打满）。现在：
+ *   - `getRealtimeLength()`：只读 LLEN（几个字节），2 秒内多客户端共享一次；
+ *   - `getRealtimeSnapshot()`：整表 LRANGE 的结果缓存 2 秒，同样共享。
+ * 客户端只在自己这次读到“未读数变了”时才真正拉一次列表。
+ */
+const LIST_CACHE_MS = 2000;
+let lengthCache: { at: number; value: number } | null = null;
+let snapshotCache: { at: number; messages: RealtimeMessage[] } | null = null;
+
+/** 当前消息条数（带 2 秒缓存，多客户端共享） */
+export async function getRealtimeLength(): Promise<number> {
+  const now = Date.now();
+  if (lengthCache && now - lengthCache.at < LIST_CACHE_MS) {
+    return lengthCache.value;
+  }
+  const raw = await redisCommand(["LLEN", REALTIME_LIST_KEY]);
+  const value = typeof raw === "number" ? raw : Number(raw) || 0;
+  lengthCache = { at: now, value };
+  return value;
+}
+
+/** 最近若干条消息（带 2 秒缓存，多客户端共享） */
+export async function getRealtimeSnapshot(
+  limit = 50,
+): Promise<RealtimeMessage[]> {
+  const now = Date.now();
+  if (snapshotCache && now - snapshotCache.at < LIST_CACHE_MS) {
+    return snapshotCache.messages;
+  }
+  const messages = await listRealtimeMessages(limit);
+  snapshotCache = { at: now, messages };
+  return messages;
+}
+
+/** 写入消息后清掉缓存，保证自己发完立刻能看到 */
+export function invalidateRealtimeCache(): void {
+  lengthCache = null;
+  snapshotCache = null;
+}
+
 export async function listRealtimeMessages(
   limit = 20,
 ): Promise<RealtimeMessage[]> {
@@ -440,6 +484,7 @@ export async function appendRealtimeMessage(
     ["LPUSH", REALTIME_LIST_KEY, JSON.stringify(message)],
     ["LTRIM", REALTIME_LIST_KEY, 0, REALTIME_MAX_MESSAGES - 1],
   ]);
+  invalidateRealtimeCache();
   return message;
 }
 

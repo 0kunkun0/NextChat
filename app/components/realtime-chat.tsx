@@ -292,11 +292,29 @@ export function RealtimeChat(
     };
   }, [authReady, loggedIn]);
 
+  /**
+   * 页面在后台时不保持 SSE / 轮询：Upstash 是按流量计费的，
+   * 一个挂着的后台标签页一天就能跑掉几百 MB。
+   */
+  const [documentVisible, setDocumentVisible] = useState(
+    typeof document === "undefined" ? true : !document.hidden,
+  );
+  useEffect(() => {
+    const onVisibility = () => setDocumentVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
   useEffect(() => {
     if (!loggedIn) {
       setLoading(false);
       return;
     }
+
+    // 后台标签页：断开 SSE、不轮询，切回来时这个 effect 会重新跑
+    if (!documentVisible) return;
 
     useRealtimeChatStore.getState().markSeen();
     void fetchMessages();
@@ -363,7 +381,7 @@ export function RealtimeChat(
       if (timer) clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [loggedIn, fetchMessages]);
+  }, [loggedIn, fetchMessages, documentVisible]);
 
   // 新消息到达：贴底时自动滚到底
   useEffect(() => {

@@ -1,9 +1,8 @@
 import { NextRequest } from "next/server";
 
 import {
-  parseRealtimeMessage,
-  redisCommand,
-  REALTIME_LIST_KEY,
+  getRealtimeLength,
+  getRealtimeSnapshot,
   resolveRealtimeUser,
   stripInlineImages,
 } from "@/app/utils/server/realtime";
@@ -49,17 +48,29 @@ export async function GET(req: NextRequest) {
         }
       };
 
+      /**
+       * 每次只问「现在有几条」（LLEN，几个字节）；条数变了才真的拉列表。
+       * 另外每 60 秒强制同步一次，避免条数不变但内容被清理（trim）的情况漏掉。
+       */
+      let lastLength = -1;
+      let lastFullSync = 0;
+
       const push = async () => {
         if (closed) return;
         try {
-          const raw = await redisCommand(["LRANGE", REALTIME_LIST_KEY, 0, 49]);
-          const messages = Array.isArray(raw)
-            ? (raw as unknown[])
-                .map(parseRealtimeMessage)
-                .filter((item): item is NonNullable<typeof item> => !!item)
-                // 图片 base64 不跟着推，客户端按需去取
-                .map(stripInlineImages)
-            : [];
+          const length = await getRealtimeLength();
+          const now = Date.now();
+          const needFull =
+            length !== lastLength ||
+            now - lastFullSync > 60_000 ||
+            lastLength < 0;
+          if (!needFull) return;
+
+          const messages = (await getRealtimeSnapshot(50)).map(
+            stripInlineImages,
+          );
+          lastLength = length;
+          lastFullSync = now;
           send({ messages });
         } catch (e) {
           send({ error: "storage-unavailable" });
