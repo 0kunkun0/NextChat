@@ -129,7 +129,20 @@ export async function importDoc(
   const existing = (await listDocs()).find((doc) => doc.name === name);
   const id = existing?.id ?? makeDocId(name, hash);
 
-  const { sections, stats } = chunkMarkdown(content, options);
+  /**
+   * 切分时**不要把过短的章节并进相邻章节**（minChars: 0）。
+   *
+   * 以前用默认的 minChars=200：一个 50 多字的「### 小节」会被合并到下一个
+   * 同级标题里，于是选择片段时第二个标题凭空消失、搜它的内容也会显示在
+   * 第一个标题下面。
+   *
+   * 自动检索仍然会在查询时按 minChars 过滤（见 chat.ts 的 retrieve 参数），
+   * 所以这里保留每个标题并不会让检索结果变差，反而能手动精确勾选。
+   */
+  const { sections, stats } = chunkMarkdown(content, {
+    minChars: 0,
+    ...options,
+  });
   /**
    * 片段 id 用「内容哈希」而不是序号：重新导入、章节增删都不会让
    * 别的章节换 id（老数据的 `<docId>-<序号>` 仍然兼容）。
