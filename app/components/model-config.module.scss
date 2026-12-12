@@ -5,3 +5,30 @@
     white-space: normal;
   }
 }
+
+.latest-reminder-date {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  input {
+    // 年份四位数要完整显示：去掉浏览器右侧的上下箭头（会挡住第四位），
+    // 并给够宽度；需要微调时仍可用键盘上下键。
+    appearance: textfield;
+    -moz-appearance: textfield;
+    width: 5em;
+
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  }
+}
+
+.latest-reminder-preview {
+  code {
+    word-break: break-all;
+    max-width: 100%;
+  }
+}

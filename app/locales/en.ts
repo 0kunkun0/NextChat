@@ -443,6 +443,23 @@ const en: LocaleType = {
       Title: "Input Template",
       SubTitle: "Newest message will be filled to this template",
     },
+    LatestReminder: {
+      Title: "User Metadata (latest_reminder)",
+      SubTitle:
+        "DeepSeek only: attach date, weekday, location, platform and language before each user message so the model knows the current time",
+      Enable: "Enable latest_reminder",
+      EnableSubTitle:
+        "When enabled, every send / resend inserts a metadata message right before the user message",
+      Date: "Date (year / month / day)",
+      DateSubTitle:
+        "Four-digit year; month / day set to 0 means today. Weekday is computed from the date",
+      Weekday: "Weekday (computed)",
+      Language: "Language",
+      Location: "Location",
+      LocationSubTitle: "Optional, may contain commas, e.g. Shanghai, China",
+      Platform: "Platform",
+      Preview: "Content to be sent",
+    },
 
     Update: {
       Version: (x: string) => `Version: ${x}`,

@@ -20,6 +20,10 @@ import {
   isLegacyDeepSeekModel,
   normalizeDeepSeekModel,
 } from "../utils/deepseek-model";
+import {
+  DEFAULT_LATEST_REMINDER,
+  LatestReminderConfig,
+} from "../utils/latest-reminder";
 import type { Voice } from "rt-client";
 
 export type ModelType = (typeof DEFAULT_MODELS)[number]["name"];
@@ -159,6 +163,13 @@ export const DEFAULT_CONFIG = {
     compressProviderName: "",
     enableInjectSystemPrompts: false,
     template: config?.template ?? DEFAULT_INPUT_TEMPLATE,
+    /**
+     * DeepSeek 的 latest_reminder：每轮 user 消息前插一条元信息消息，
+     * 内容形如 `2026-11-09,星期一,新加坡,Web,中文`。默认关闭。
+     */
+    latestReminder: {
+      ...DEFAULT_LATEST_REMINDER,
+    } as LatestReminderConfig,
     size: "1024x1024" as ModelSize,
     quality: "standard" as DalleQuality,
     style: "vivid" as DalleStyle,
@@ -276,7 +287,7 @@ export const useAppConfig = createPersistStore(
   }),
   {
     name: StoreKey.Config,
-    version: 4.5,
+    version: 4.6,
 
     merge(persistedState, currentState) {
       const state = persistedState as ChatConfig | undefined;
@@ -382,6 +393,21 @@ export const useAppConfig = createPersistStore(
               ? { ...item, name: normalizeDeepSeekModel(item.name) }
               : item,
           );
+        }
+      }
+
+      /**
+       * 4.6：新增 DeepSeek `latest_reminder` 设置（默认关闭）。
+       *
+       * 老配置的 modelConfig 里没有这个字段，补一份默认值即可；
+       * 已经手工设过的（理论上不可能，但保底）原样保留。
+       */
+      if (version < 4.6) {
+        if (state.modelConfig) {
+          state.modelConfig.latestReminder = {
+            ...DEFAULT_LATEST_REMINDER,
+            ...(state.modelConfig.latestReminder ?? {}),
+          };
         }
       }
 

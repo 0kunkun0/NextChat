@@ -8,6 +8,14 @@ import { useAllModels } from "../utils/hooks";
 import { groupBy } from "lodash-es";
 import styles from "./model-config.module.scss";
 import { getModelProvider } from "../utils/model";
+import {
+  buildLatestReminderContent,
+  computeWeekday,
+  LATEST_REMINDER_PLATFORM,
+  normalizeLatestReminder,
+  resolveReminderDate,
+  type LatestReminderConfig,
+} from "../utils/latest-reminder";
 
 export function ModelConfigList(props: {
   modelConfig: ModelConfig;
@@ -20,6 +28,26 @@ export function ModelConfigList(props: {
   );
   const value = `${props.modelConfig.model}@${props.modelConfig?.providerName}`;
   const compressModelValue = `${props.modelConfig.compressModel}@${props.modelConfig?.compressProviderName}`;
+
+  // 老配置 / 老面具可能没有 latestReminder 字段，这里统一补齐再展示
+  const reminder = normalizeLatestReminder(props.modelConfig.latestReminder);
+  const reminderDate = resolveReminderDate(reminder);
+  const reminderWeekday = computeWeekday(
+    reminderDate.year,
+    reminderDate.month,
+    reminderDate.day,
+    reminder.language,
+  );
+  const reminderPreview = buildLatestReminderContent(reminder);
+
+  const updateReminder = (patch: Partial<LatestReminderConfig>) => {
+    props.updateConfig((config) => {
+      config.latestReminder = {
+        ...normalizeLatestReminder(config.latestReminder),
+        ...patch,
+      };
+    });
+  };
 
   return (
     <>
@@ -191,6 +219,111 @@ export function ModelConfigList(props: {
           </ListItem>
         </>
       )}
+      <ListItem
+        title={Locale.Settings.LatestReminder.Title}
+        subTitle={Locale.Settings.LatestReminder.SubTitle}
+      >
+        <input
+          aria-label={Locale.Settings.LatestReminder.Enable}
+          type="checkbox"
+          checked={reminder.enabled}
+          onChange={(e) => updateReminder({ enabled: e.currentTarget.checked })}
+        ></input>
+      </ListItem>
+
+      {reminder.enabled && (
+        <>
+          <ListItem
+            title={Locale.Settings.LatestReminder.Date}
+            subTitle={Locale.Settings.LatestReminder.DateSubTitle}
+          >
+            <div className={styles["latest-reminder-date"]}>
+              {/* 0 = 用当天，输入框里显示为空；避免输 2026 变成 02026 */}
+              <input
+                aria-label="year"
+                type="number"
+                min={0}
+                max={9999}
+                value={reminder.year || ""}
+                onChange={(e) => {
+                  const n = e.currentTarget.valueAsNumber;
+                  updateReminder({ year: Number.isFinite(n) ? n : 0 });
+                }}
+              ></input>
+              <span>/</span>
+              <input
+                aria-label="month"
+                type="number"
+                min={0}
+                max={12}
+                value={reminder.month || ""}
+                onChange={(e) => {
+                  const n = e.currentTarget.valueAsNumber;
+                  updateReminder({ month: Number.isFinite(n) ? n : 0 });
+                }}
+              ></input>
+              <span>/</span>
+              <input
+                aria-label="day"
+                type="number"
+                min={0}
+                max={31}
+                value={reminder.day || ""}
+                onChange={(e) => {
+                  const n = e.currentTarget.valueAsNumber;
+                  updateReminder({ day: Number.isFinite(n) ? n : 0 });
+                }}
+              ></input>
+            </div>
+          </ListItem>
+
+          <ListItem title={Locale.Settings.LatestReminder.Weekday}>
+            <span>{reminderWeekday}</span>
+          </ListItem>
+
+          <ListItem title={Locale.Settings.LatestReminder.Language}>
+            <Select
+              aria-label={Locale.Settings.LatestReminder.Language}
+              value={reminder.language}
+              onChange={(e) =>
+                updateReminder({
+                  language: e.currentTarget
+                    .value as LatestReminderConfig["language"],
+                })
+              }
+            >
+              <option value="中文">中文</option>
+              <option value="English">English</option>
+            </Select>
+          </ListItem>
+
+          <ListItem
+            title={Locale.Settings.LatestReminder.Location}
+            subTitle={Locale.Settings.LatestReminder.LocationSubTitle}
+          >
+            <input
+              aria-label={Locale.Settings.LatestReminder.Location}
+              type="text"
+              value={reminder.location}
+              onChange={(e) =>
+                updateReminder({ location: e.currentTarget.value })
+              }
+            ></input>
+          </ListItem>
+
+          <ListItem title={Locale.Settings.LatestReminder.Platform}>
+            <span>{LATEST_REMINDER_PLATFORM}</span>
+          </ListItem>
+
+          <ListItem
+            className={styles["latest-reminder-preview"]}
+            title={Locale.Settings.LatestReminder.Preview}
+          >
+            <code>{reminderPreview ?? ""}</code>
+          </ListItem>
+        </>
+      )}
+
       <ListItem
         title={Locale.Settings.HistoryCount.Title}
         subTitle={Locale.Settings.HistoryCount.SubTitle}

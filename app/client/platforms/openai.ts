@@ -56,7 +56,11 @@ export interface OpenAIListModelResponse {
 
 export interface RequestPayload {
   messages: {
-    role: "developer" | "system" | "user" | "assistant";
+    /**
+     * `latest_reminder` 是 DeepSeek 特有的角色：紧贴 user 消息之前，
+     * 携带日期 / 星期 / 地区 / 平台 / 语言。仅由 DeepSeekApi 注入。
+     */
+    role: "developer" | "system" | "user" | "assistant" | "latest_reminder";
     content: string | MultimodalContent[];
   }[];
   stream?: boolean;

@@ -431,6 +431,22 @@ const cn = {
       Title: "用户输入预处理",
       SubTitle: "用户最新的一条消息会填充到此模板",
     },
+    LatestReminder: {
+      Title: "用户元信息 (latest_reminder)",
+      SubTitle:
+        "DeepSeek 专用：每条 user 消息前附带日期、星期、地区、平台与语言，让模型准确知道当前时间",
+      Enable: "启用 latest_reminder",
+      EnableSubTitle:
+        "开启后每次发送 / 重发都会在 user 消息前插入一条元信息消息",
+      Date: "日期（年 / 月 / 日）",
+      DateSubTitle: "年份四位；月 / 日填 0 表示用当天。星期由日期自动计算",
+      Weekday: "星期（自动计算）",
+      Language: "语言",
+      Location: "所在地",
+      LocationSubTitle: "可留空，也可包含逗号，如：中国 上海",
+      Platform: "平台",
+      Preview: "将发送的内容",
+    },
 
     Update: {
       Version: (x: string) => `当前版本：${x}`,

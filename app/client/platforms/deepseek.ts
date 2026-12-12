@@ -6,6 +6,10 @@ import {
   resolveDeepSeekMaxTokens,
 } from "@/app/utils/deepseek-model";
 import { normalizeTokenUsage } from "@/app/utils/token-usage";
+import {
+  buildLatestReminderContent,
+  injectLatestReminder,
+} from "@/app/utils/latest-reminder";
 import { ApiPath, DEEPSEEK_BASE_URL, DeepSeek } from "@/app/constant";
 import {
   useAccessStore,
@@ -128,10 +132,26 @@ export class DeepSeekApi implements LLMApi {
       },
     };
 
+    /**
+     * DeepSeek 的 latest_reminder：每条 user 消息前紧贴一条元信息消息
+     * （日期 / 星期 / 地区 / 平台 / 语言）。
+     *
+     * - 用「会话级配置覆盖全局配置」后的 modelConfig，保证对话设置里改的值立即生效；
+     * - send 和 regenerate 都走这里，所以「发送 / 重发」都会带上；
+     * - 前缀补全走 beta 接口，为避免未知角色被拒，这条路径不注入。
+     */
+    const reminderContent = isPrefix
+      ? null
+      : buildLatestReminderContent(modelConfig.latestReminder);
+    const outgoingMessages = injectLatestReminder(
+      filteredMessages,
+      reminderContent,
+    );
+
     const shouldStreamEarly = !!options.config.stream;
 
     const requestPayload: RequestPayload = {
-      messages: filteredMessages,
+      messages: outgoingMessages,
       stream: options.config.stream,
       /**
        * 让服务端在结束块里带上 usage（DeepSeek 的 stream_options.include_usage）。
