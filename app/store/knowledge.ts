@@ -20,6 +20,7 @@ import {
   type SearchHit,
 } from "../utils/knowledge/retrieval";
 import { tokenizeQuery } from "../utils/knowledge/tokenize";
+import { setDocsGroup as persistDocsGroup } from "../utils/knowledge/store";
 import { showToast } from "../components/ui-lib";
 import { downloadAs } from "../utils";
 import Locale from "../locales";
@@ -45,6 +46,11 @@ type KnowledgeState = {
    */
   refresh: (options?: { rebuildIndex?: boolean }) => Promise<void>;
   importFiles: (files: File[]) => Promise<{ imported: number; chunks: number }>;
+  /** 给一批文档设置分组，返回实际改动数 */
+  setGroup: (
+    ids: string[],
+    group: string | null | undefined,
+  ) => Promise<number>;
   remove: (id: string) => Promise<void>;
   clear: () => Promise<void>;
   /** 下载某份文档的原始 Markdown */
@@ -69,6 +75,8 @@ export type SearchOptions = {
   minChars?: number;
   /** 单节最多占多少 token（默认 40k；手动勾选时会放到和预算一样大） */
   maxSectionTokens?: number;
+  /** 只在这些分组里检索（空 = 全部） */
+  groups?: string[];
 };
 
 export type KnowledgeDebug = {
@@ -176,6 +184,20 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
     } finally {
       set({ importing: false });
     }
+  },
+
+  async setGroup(ids, group) {
+    const changed = await persistDocsGroup(ids, group);
+    if (changed > 0) {
+      /**
+       * 签名只看 id:hash，改分组不会变签名；但缓存的 chunk 上带着派生出来的
+       * group，必须强制重建索引，否则检索还会按旧分组过滤。
+       */
+      cachedChunks = [];
+      set({ indexSignature: "" });
+      await get().refresh();
+    }
+    return changed;
   },
 
   async remove(id) {

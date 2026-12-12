@@ -9,6 +9,7 @@
  */
 
 import { truncateSectionSafe, type MarkdownSection } from "./chunker";
+import { docInGroups } from "./groups";
 import {
   looksLikeIdentifier,
   termFrequencies,
@@ -21,6 +22,11 @@ export type KnowledgeChunk = MarkdownSection & {
   id: string;
   docId: string;
   docName: string;
+  /**
+   * 所属分组（从 DocMeta 派生，读取时填充，老数据为 default）。
+   * 不写进切片存储：改分组不用重切文档。
+   */
+  group?: string;
 };
 
 export type SearchOptions = {
@@ -32,6 +38,8 @@ export type SearchOptions = {
   minChars?: number;
   /** 单节最多占多少 token（超过就按围栏边界截断） */
   maxSectionTokens?: number;
+  /** 只在这些分组里检索（空 = 全部） */
+  groups?: string[];
 };
 
 export type SearchHit = {
@@ -58,6 +66,7 @@ const DEFAULT_OPTIONS: Required<SearchOptions> = {
   candidates: 8,
   minChars: 200,
   maxSectionTokens: 40000,
+  groups: [],
 };
 
 /**
@@ -182,6 +191,8 @@ export function search(
   for (let i = 0; i < index.chunks.length; i++) {
     const chunk = index.chunks[i];
     if (chunk.chars < opts.minChars) continue;
+    // 分组过滤：只检索选中分组里的片段（会话级设置）
+    if (!docInGroups(chunk, opts.groups)) continue;
     const raw = scoreChunk(index, i, queryTokens, identifiers);
     if (raw <= 0) continue;
     scored.push({

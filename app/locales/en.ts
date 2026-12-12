@@ -139,6 +139,13 @@ const en: LocaleType = {
       BadgePartialHint:
         "The remaining sections were skipped because they exceed the injection budget",
       PickTokens: (tokens: number) => `~${tokens} tokens`,
+      PickGroup: "Search by group",
+      GroupSelectHint:
+        "Only search the checked groups; check none to search all groups",
+      PickAllGroups: "All groups",
+      PickSelectedList: "Selected sections (remove individually)",
+      PickSelectedEmpty: "Nothing selected yet",
+      PickRemoveOne: "Remove",
       PickStale: (count: number) => `${count} no longer exist`,
       PinnedPruned: (count: number) =>
         `Removed ${count} stale knowledge section(s) (document deleted or re-imported)`,
@@ -609,6 +616,19 @@ const en: LocaleType = {
       DownloadFailed: "Download failed: document content not found",
       Downloaded: (name: string) => `Downloaded ${name}`,
       LocalOnly: "The knowledge base stays on this device and is not synced",
+      Group: {
+        Title: "Knowledge Groups",
+        SubTitle:
+          "Tag documents to search by group. Legacy and untagged documents live in the “default” group. Select several documents to change their group at once",
+        DefaultName: "Default",
+        BatchPlaceholder: "Enter a group name to apply to selected documents",
+        BatchApply: (count: number) => `Apply to ${count} document(s)`,
+        BatchNeedSelect: "Select documents first",
+        DocGroupLabel: "Group",
+        Summary: (groups: number, docs: number) =>
+          `${groups} group(s) · ${docs} document(s)`,
+        GroupCount: (group: string, count: number) => `${group} (${count})`,
+      },
     },
     DeepseekImport: {
       Title: "Import sessions from DeepSeek",

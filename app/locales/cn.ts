@@ -132,6 +132,12 @@ const cn = {
         `📚 知识库 注入 ${injected}/${requested} 节 · ${tokens} token（system）`,
       BadgePartialHint: "其余片段因为超出注入预算没有发送",
       PickTokens: (tokens: number) => `约 ${tokens} token`,
+      PickGroup: "按分组检索",
+      GroupSelectHint: "只从勾选的分组里检索；一个都不勾表示全部分组",
+      PickAllGroups: "全部分组",
+      PickSelectedList: "已勾选的片段（可逐条移除）",
+      PickSelectedEmpty: "还没有勾选片段",
+      PickRemoveOne: "移除",
       PickStale: (count: number) => `其中 ${count} 节已失效`,
       PinnedPruned: (count: number) =>
         `已清掉 ${count} 个失效的知识库片段（文档可能被删除或重新导入过）`,
@@ -592,6 +598,19 @@ const cn = {
       DownloadFailed: "下载失败：找不到这份文档的内容",
       Downloaded: (name: string) => `已下载 ${name}`,
       LocalOnly: "推荐使用 Markdown 文件导入",
+      Group: {
+        Title: "知识库分组",
+        SubTitle:
+          "给文档打标记，按组检索。老文档和未分组文档都在「默认」组；可勾选多个文档后批量改分组",
+        DefaultName: "默认",
+        BatchPlaceholder: "输入分组名，应用到勾选的文档",
+        BatchApply: (count: number) => `应用到 ${count} 个文档`,
+        BatchNeedSelect: "请先勾选文档",
+        DocGroupLabel: "分组",
+        Summary: (groups: number, docs: number) =>
+          `${groups} 个分组 · ${docs} 个文档`,
+        GroupCount: (group: string, count: number) => `${group}（${count}）`,
+      },
     },
     DeepseekImport: {
       Title: "从 DeepSeek 导入会话",

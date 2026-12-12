@@ -744,6 +744,66 @@ pre {
   font-size: 12px;
 }
 
+/* 已勾选片段清单：超预算时能对着删 */
+.knowledge-picker-selected {
+  border: var(--border-in-light);
+  border-radius: 8px;
+  padding: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.knowledge-picker-selected-title {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.knowledge-picker-selected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.knowledge-picker-selected-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+
+  &.is-stale {
+    opacity: 0.7;
+  }
+}
+
+.knowledge-picker-selected-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knowledge-picker-selected-tokens {
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+/* 会话设置里的分组勾选 */
+.chat-knowledge-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.chat-knowledge-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 .knowledge-picker-list {
   display: flex;
   flex-direction: column;

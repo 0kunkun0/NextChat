@@ -285,6 +285,10 @@ export interface ChatSession {
      * 泛化词，自动检索选不准时可以直接点名。
      */
     sectionIds?: string[];
+    /**
+     * 只在这些分组里检索（空 = 全部）。分组标记在「知识库」管理里设置。
+     */
+    groups?: string[];
   };
 }
 

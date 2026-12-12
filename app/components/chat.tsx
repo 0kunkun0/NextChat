@@ -78,6 +78,11 @@ import {
 import { clearDraft, createDraftWriter, readDraft } from "../utils/draft";
 import { PINNED_BUDGET_TOKENS } from "../utils/knowledge/retrieval";
 import { migrateLegacySectionIds } from "../utils/knowledge/migrate";
+import {
+  DEFAULT_KNOWLEDGE_GROUP,
+  listKnowledgeGroups,
+  normalizeGroupSelection,
+} from "../utils/knowledge/groups";
 import { showKnowledgePreview } from "./knowledge-preview";
 import { showKnowledgeSectionPicker } from "./knowledge-picker";
 import { showMessageEdit } from "./message-edit";
@@ -330,6 +335,56 @@ export function SessionConfigModel(props: { onClose: () => void }) {
                 </ListItem>
               )}
 
+              {/* 按分组检索：只从选中的分组里召回（不勾选 = 全部） */}
+              {session.knowledge?.enabled &&
+                (() => {
+                  const allGroups = listKnowledgeGroups(
+                    useKnowledgeStore.getState().docs,
+                  );
+                  if (allGroups.length === 0) return null;
+                  const selectedGroups = session.knowledge.groups ?? [];
+                  return (
+                    <ListItem
+                      title={Locale.Chat.Knowledge.PickGroup}
+                      subTitle={Locale.Chat.Knowledge.GroupSelectHint}
+                      vertical
+                    >
+                      <div className="chat-knowledge-groups">
+                        {allGroups.map((g) => (
+                          <label key={g} className="chat-knowledge-group">
+                            <input
+                              type="checkbox"
+                              checked={selectedGroups.includes(g)}
+                              onChange={(e) => {
+                                const checked = e.currentTarget.checked;
+                                chatStore.updateTargetSession(
+                                  session,
+                                  (session) => {
+                                    const current =
+                                      session.knowledge?.groups ?? [];
+                                    const next = checked
+                                      ? [...current, g]
+                                      : current.filter((x) => x !== g);
+                                    session.knowledge = {
+                                      ...session.knowledge,
+                                      groups: normalizeGroupSelection(next),
+                                    };
+                                  },
+                                );
+                              }}
+                            />
+                            <span>
+                              {g === DEFAULT_KNOWLEDGE_GROUP
+                                ? Locale.Settings.Knowledge.Group.DefaultName
+                                : g}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </ListItem>
+                  );
+                })()}
+
               {/* 手动挑片段：文档标题常是「概述」这种泛化词，自动检索选不准时点名 */}
               {session.knowledge?.enabled && (
                 <ListItem
@@ -375,6 +430,7 @@ export function SessionConfigModel(props: { onClose: () => void }) {
                       const picked = await showKnowledgeSectionPicker({
                         sections,
                         selected: migration.ids,
+                        groups: session.knowledge?.groups,
                       });
                       if (picked === null) return;
                       chatStore.updateTargetSession(session, (session) => {
@@ -1887,6 +1943,7 @@ function _Chat() {
                 budgetTokens: 40000,
                 candidates: 8,
                 minChars: 200,
+                groups: session.knowledge?.groups,
               });
 
         if (session.knowledge?.debugPreview) {

@@ -8,6 +8,11 @@ import CancelIcon from "../icons/cancel.svg";
 import { createPortalLayer } from "../utils/portal";
 import type { KnowledgeChunk } from "../utils/knowledge/retrieval";
 import { highlightParts, previewOf } from "../utils/knowledge/preview";
+import {
+  DEFAULT_KNOWLEDGE_GROUP,
+  listKnowledgeGroups,
+  normalizeKnowledgeGroup,
+} from "../utils/knowledge/groups";
 
 /**
  * 「选择本次使用的知识库片段」弹窗。
@@ -21,6 +26,8 @@ const PAGE_SIZE = 40;
 type PickerProps = {
   sections: KnowledgeChunk[];
   selected: string[];
+  /** 会话里选中的分组（用于默认筛选） */
+  groups?: string[];
   onCancel: () => void;
   onConfirm: (ids: string[]) => void;
 };
@@ -32,19 +39,29 @@ export function KnowledgeSectionPicker(props: PickerProps) {
   );
   const [keyword, setKeyword] = useState("");
   const [docFilter, setDocFilter] = useState("");
+  // 会话只选了一个分组时才默认按它筛选；多选 / 未选都显示全部分组
+  const [groupFilter, setGroupFilter] = useState(
+    props.groups?.length === 1 ? props.groups[0] : "",
+  );
   const [visible, setVisible] = useState(PAGE_SIZE);
+
+  const groups = useMemo(() => listKnowledgeGroups(sections), [sections]);
 
   const docs = useMemo(() => {
     const names = new Map<string, number>();
     for (const section of sections) {
+      if (groupFilter && normalizeKnowledgeGroup(section.group) !== groupFilter)
+        continue;
       names.set(section.docName, (names.get(section.docName) ?? 0) + 1);
     }
     return [...names.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [sections]);
+  }, [sections, groupFilter]);
 
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
     return sections.filter((section) => {
+      if (groupFilter && normalizeKnowledgeGroup(section.group) !== groupFilter)
+        return false;
       if (docFilter && section.docName !== docFilter) return false;
       if (!needle) return true;
       return (
@@ -53,7 +70,7 @@ export function KnowledgeSectionPicker(props: PickerProps) {
         section.text.toLowerCase().includes(needle)
       );
     });
-  }, [sections, keyword, docFilter]);
+  }, [sections, keyword, docFilter, groupFilter]);
 
   const shown = filtered.slice(0, visible);
 
@@ -124,6 +141,27 @@ export function KnowledgeSectionPicker(props: PickerProps) {
                 setVisible(PAGE_SIZE);
               }}
             />
+            {groups.length > 0 && (
+              <select
+                className="knowledge-picker-doc"
+                value={groupFilter}
+                onChange={(e) => {
+                  setGroupFilter(e.currentTarget.value);
+                  // 切分组后原文档可能不在新组里，清掉文档筛选避免误以为「没有片段」
+                  setDocFilter("");
+                  setVisible(PAGE_SIZE);
+                }}
+              >
+                <option value="">{Locale.Chat.Knowledge.PickAllGroups}</option>
+                {groups.map((g) => (
+                  <option key={g} value={g}>
+                    {g === DEFAULT_KNOWLEDGE_GROUP
+                      ? Locale.Settings.Knowledge.Group.DefaultName
+                      : g}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               className="knowledge-picker-doc"
               value={docFilter}
@@ -180,6 +218,67 @@ export function KnowledgeSectionPicker(props: PickerProps) {
             >
               {Locale.Chat.Knowledge.PickSelectFiltered(filtered.length)}
             </button>
+          </div>
+
+          {/* 已勾选条目清单：token 超预算时能看到都是哪些片段占的，逐条移除 */}
+          <div className="knowledge-picker-selected">
+            <div className="knowledge-picker-selected-title">
+              {Locale.Chat.Knowledge.PickSelectedList}
+            </div>
+            {selected.size === 0 ? (
+              <div className="knowledge-picker-empty">
+                {Locale.Chat.Knowledge.PickSelectedEmpty}
+              </div>
+            ) : (
+              <div className="knowledge-picker-selected-list">
+                {sections
+                  .filter((section) => selected.has(section.id))
+                  .map((section) => (
+                    <div
+                      key={section.id}
+                      className="knowledge-picker-selected-item"
+                    >
+                      <span className="knowledge-picker-selected-name">
+                        {section.docName} /{" "}
+                        {section.headingPath || section.heading}
+                      </span>
+                      <span className="knowledge-picker-selected-tokens">
+                        {Locale.Chat.Knowledge.PickTokens(section.estTokens)}
+                      </span>
+                      <button
+                        type="button"
+                        className="knowledge-picker-link"
+                        onClick={() => toggle(section.id, false)}
+                      >
+                        {Locale.Chat.Knowledge.PickRemoveOne}
+                      </button>
+                    </div>
+                  ))}
+                {/* 已失效的勾选（文档被删 / 重新导入）也列出来，方便清掉 */}
+                {[...selected]
+                  .filter((id) => !sections.some((s) => s.id === id))
+                  .map((id) => (
+                    <div
+                      key={id}
+                      className="knowledge-picker-selected-item is-stale"
+                    >
+                      <span className="knowledge-picker-selected-name">
+                        {id}
+                      </span>
+                      <span className="knowledge-picker-selected-tokens">
+                        {Locale.Chat.Knowledge.PickStale(1)}
+                      </span>
+                      <button
+                        type="button"
+                        className="knowledge-picker-link"
+                        onClick={() => toggle(id, false)}
+                      >
+                        {Locale.Chat.Knowledge.PickRemoveOne}
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
 
           <div className="knowledge-picker-list">
@@ -267,6 +366,7 @@ function Highlight(props: { text: string; keyword: string }) {
 export function showKnowledgeSectionPicker(options: {
   sections: KnowledgeChunk[];
   selected: string[];
+  groups?: string[];
 }): Promise<string[] | null> {
   const layer = createPortalLayer();
   return new Promise<string[] | null>((resolve) => {
@@ -278,6 +378,7 @@ export function showKnowledgeSectionPicker(options: {
       <KnowledgeSectionPicker
         sections={options.sections}
         selected={options.selected}
+        groups={options.groups}
         onCancel={() => finish(null)}
         onConfirm={(ids) => finish(ids)}
       />,

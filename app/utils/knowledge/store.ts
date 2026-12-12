@@ -1,6 +1,7 @@
 import { createStore, del, get, set } from "idb-keyval";
 
 import { chunkMarkdown, type ChunkStats } from "./chunker";
+import { DEFAULT_KNOWLEDGE_GROUP, normalizeKnowledgeGroup } from "./groups";
 import { makeSectionId } from "./ids";
 import type { KnowledgeChunk } from "./retrieval";
 
@@ -39,6 +40,8 @@ export type DocMeta = {
   chars: number;
   chunks: number;
   importedAt: number;
+  /** 分组标记；老数据没有这个字段，读取时统一当作 default */
+  group?: string;
 };
 
 type DocRecord = {
@@ -103,10 +106,20 @@ export async function getDocContent(id: string): Promise<string | null> {
 /** 读取所有分块（检索前调用） */
 export async function loadAllChunks(): Promise<KnowledgeChunk[]> {
   const docs = await listDocs();
+  const groupOf = new Map(
+    docs.map((doc) => [doc.id, normalizeKnowledgeGroup(doc.group)]),
+  );
   const all: KnowledgeChunk[] = [];
   for (const doc of docs) {
     const record = await get<DocRecord>(docKey(doc.id), db());
-    if (record?.chunks) all.push(...record.chunks);
+    if (!record?.chunks) continue;
+    for (const chunk of record.chunks) {
+      // 分组从 DocMeta 派生：存切片时不写 group，改分组不用重切文档
+      all.push({
+        ...chunk,
+        group: groupOf.get(doc.id) ?? DEFAULT_KNOWLEDGE_GROUP,
+      });
+    }
   }
   return all;
 }
@@ -211,6 +224,11 @@ export async function importDoc(
     chars: stats.chars,
     chunks: chunks.length,
     importedAt: Date.now(),
+    /**
+     * 重新导入（同名覆盖）时保留原来的分组；否则用户给文档打好的分组
+     * 会因为「更新一下文件」被清空、掉回默认组。
+     */
+    group: normalizeKnowledgeGroup(existing?.group),
   };
 
   await set(
@@ -233,6 +251,33 @@ export async function removeDoc(id: string): Promise<void> {
   await del(docKey(id), db());
   const docs = await listDocs();
   await set(DOCS_KEY, { docs: docs.filter((item) => item.id !== id) }, db());
+}
+
+/**
+ * 给一批文档设置分组（管理界面可多选后批量改）。
+ * 只改 `knowledge:docs` 里的元信息，不碰切片 —— 分组不参与切片 id，
+ * 所以已勾选的片段不会因为改分组而失效。
+ */
+export async function setDocsGroup(
+  ids: string[],
+  group: string | null | undefined,
+): Promise<number> {
+  const target = new Set(ids);
+  if (target.size === 0) return 0;
+
+  const docs = await listDocs();
+  const normalized = normalizeKnowledgeGroup(group);
+  let changed = 0;
+  const next = docs.map((doc) => {
+    if (!target.has(doc.id)) return doc;
+    if (normalizeKnowledgeGroup(doc.group) === normalized) return doc;
+    changed += 1;
+    return { ...doc, group: normalized };
+  });
+
+  if (changed === 0) return 0;
+  await set(DOCS_KEY, { docs: next }, db());
+  return changed;
 }
 
 /** 清空整个知识库 */
