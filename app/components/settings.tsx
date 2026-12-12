@@ -2825,21 +2825,26 @@ export function Settings() {
             />
           </ListItem>
 
-          {/* 管理控制台：命令在服务端执行，命令行工具用的是同一个接口 */}
-          <ListItem
-            title={Locale.Settings.Console.Title}
-            subTitle={Locale.Settings.Console.SubTitle}
-          >
-            <IconButton
-              text={Locale.Settings.Console.Open}
-              onClick={() => setShowConsole(true)}
-            />
-          </ListItem>
-
           {accessCodeComponent}
-        </List>
 
-        <SyncItems />
+          <ListItem title={Locale.Settings.Theme}>
+            <Select
+              aria-label={Locale.Settings.Theme}
+              value={config.theme}
+              onChange={(e) => {
+                updateConfig(
+                  (config) => (config.theme = e.target.value as any as Theme),
+                );
+              }}
+            >
+              {Object.values(Theme).map((v) => (
+                <option value={v} key={v}>
+                  {v}
+                </option>
+              ))}
+            </Select>
+          </ListItem>
+        </List>
 
         <List>
           <ListItem
@@ -2851,6 +2856,19 @@ export function Settings() {
               onClick={() => setShowKnowledgeModal(true)}
             />
           </ListItem>
+        </List>
+
+        <SyncItems />
+
+        <List>
+          <ModelConfigList
+            modelConfig={config.modelConfig}
+            updateConfig={(updater) => {
+              const modelConfig = { ...config.modelConfig };
+              updater(modelConfig);
+              config.update((config) => (config.modelConfig = modelConfig));
+            }}
+          />
         </List>
 
         {/* 通用设置：不能放进上面那些卡片里（List 不能嵌套 List） */}
@@ -2982,24 +3000,6 @@ export function Settings() {
               }}
             >
               {Object.values(SubmitKey).map((v) => (
-                <option value={v} key={v}>
-                  {v}
-                </option>
-              ))}
-            </Select>
-          </ListItem>
-
-          <ListItem title={Locale.Settings.Theme}>
-            <Select
-              aria-label={Locale.Settings.Theme}
-              value={config.theme}
-              onChange={(e) => {
-                updateConfig(
-                  (config) => (config.theme = e.target.value as any as Theme),
-                );
-              }}
-            >
-              {Object.values(Theme).map((v) => (
                 <option value={v} key={v}>
                   {v}
                 </option>
@@ -3507,17 +3507,6 @@ export function Settings() {
           </ListItem>
         </List>
 
-        <List>
-          <ModelConfigList
-            modelConfig={config.modelConfig}
-            updateConfig={(updater) => {
-              const modelConfig = { ...config.modelConfig };
-              updater(modelConfig);
-              config.update((config) => (config.modelConfig = modelConfig));
-            }}
-          />
-        </List>
-
         {shouldShowPromptModal && (
           <UserPromptModal onClose={() => setShowPromptModal(false)} />
         )}
@@ -3547,6 +3536,17 @@ export function Settings() {
             }}
           />
         </List>
+
+        {/* 管理控制台：命令在服务端执行，命令行工具用的是同一个接口 */}
+        <ListItem
+          title={Locale.Settings.Console.Title}
+          subTitle={Locale.Settings.Console.SubTitle}
+        >
+          <IconButton
+            text={Locale.Settings.Console.Open}
+            onClick={() => setShowConsole(true)}
+          />
+        </ListItem>
 
         <DangerItems />
 
