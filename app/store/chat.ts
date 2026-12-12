@@ -1560,6 +1560,38 @@ export const useChatStore = createPersistStore(
         }
       },
 
+      /**
+       * 把知识库片段 id 的变更应用到各会话的勾选上（重新导入文档时用）。
+       *
+       * 重新导入 = 更新：内容改过的章节 id 可能变化，但语义上还是同一节，
+       * 这里按映射替换，避免用户看到「刚更新完勾选全没了」。
+       */
+      remapKnowledgeSelections(map: Record<string, string>) {
+        const keys = Object.keys(map);
+        if (keys.length === 0) return;
+
+        const sessions = get().sessions.map((session) => {
+          const ids = session.knowledge?.sectionIds;
+          if (!ids || ids.length === 0) return session;
+
+          let changed = false;
+          const next: string[] = [];
+          for (const id of ids) {
+            const mapped = map[id] ?? id;
+            if (mapped !== id) changed = true;
+            if (!next.includes(mapped)) next.push(mapped);
+          }
+          if (!changed) return session;
+
+          return {
+            ...session,
+            knowledge: { ...session.knowledge, sectionIds: next },
+          };
+        });
+
+        set(() => ({ sessions }));
+      },
+
       updateMessage(
         sessionIndex: number,
         messageIndex: number,

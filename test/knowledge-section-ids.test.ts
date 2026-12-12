@@ -38,6 +38,7 @@ const { findAffectedSessions, sectionBelongsToDoc } = await import(
 const { migrateLegacySectionIds } = await import(
   "../app/utils/knowledge/migrate"
 );
+const { consumeSelectionRemap } = await import("../app/utils/knowledge/store");
 
 describe("isSectionOfDoc（新旧 id 格式）", () => {
   const DOC = "ikun-README-md-ab12cd34";
@@ -68,9 +69,13 @@ describe("makeSectionId / sectionHash", () => {
     expect(a).toBe(b);
   });
 
-  test("内容 / 标题变化 → id 变化", () => {
+  test("内容变化 → id 不变（重新导入 = 更新，勾选要保留）", () => {
     const base = makeSectionId("doc-1", "标题", "正文");
-    expect(makeSectionId("doc-1", "标题", "正文改")).not.toBe(base);
+    expect(makeSectionId("doc-1", "标题", "正文改了很多内容")).toBe(base);
+  });
+
+  test("标题变化 → id 变化（已经是另一节了）", () => {
+    const base = makeSectionId("doc-1", "标题", "正文");
     expect(makeSectionId("doc-1", "标题改", "正文")).not.toBe(base);
   });
 
@@ -262,5 +267,69 @@ describe("migrateLegacySectionIds（升级老格式勾选）", () => {
       migrated: 0,
       dropped: 1,
     });
+  });
+});
+
+describe("重新导入时旧勾选自动映射（consumeSelectionRemap）", () => {
+  test("老内容哈希 id → 新标题哈希 id，勾选不丢", async () => {
+    memory.clear();
+
+    const name = "guide.md";
+    const content = "# 手册\n\n## 安装\n\n安装步骤。\n";
+    // 先放一份「老格式」记录：id 用的是内容哈希
+    const docId = "guide-md-abcdef12";
+    const oldId = `${docId}-oldcontent`;
+    memory.set("knowledge:docs", {
+      docs: [
+        {
+          id: docId,
+          name,
+          hash: "old",
+          chars: 10,
+          chunks: 1,
+          importedAt: 1,
+        },
+      ],
+    });
+    memory.set(`knowledge:doc:${docId}`, {
+      doc: {
+        id: docId,
+        name,
+        hash: "old",
+        chars: 10,
+        chunks: 1,
+        importedAt: 1,
+      },
+      chunks: [
+        {
+          id: oldId,
+          docId,
+          docName: name,
+          headingPath: "手册 > 安装",
+          heading: "安装",
+          level: 2,
+          text: "安装步骤。",
+          chars: 5,
+          codeChars: 0,
+          codeBlocks: 0,
+          estTokens: 3,
+          startLine: 2,
+          endLine: 4,
+        },
+      ],
+      text: content,
+    });
+
+    await importDoc(name, content);
+    const remap = consumeSelectionRemap();
+
+    expect(remap[oldId]).toBeDefined();
+    expect(remap[oldId]).not.toBe(oldId);
+    expect(remap[oldId].startsWith(docId)).toBe(true);
+  });
+
+  test("映射取一次就清空", async () => {
+    const remap = consumeSelectionRemap();
+    expect(Object.keys(remap)).toHaveLength(0);
   });
 });

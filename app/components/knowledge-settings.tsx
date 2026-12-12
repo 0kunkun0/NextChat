@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 
 import Locale from "../locales";
 import { useKnowledgeStore } from "../store/knowledge";
+import { consumeSelectionRemap } from "../utils/knowledge/store";
 import { useChatStore } from "../store/chat";
 import {
   findAffectedSessions,
@@ -39,6 +40,16 @@ export function KnowledgeSettingsSection() {
   const handleFiles = async (files: File[]) => {
     if (files.length === 0) return;
     const { imported, chunks } = await store.importFiles(files);
+
+    /**
+     * 重新导入 = 更新：内容改过的章节 id 会变，这里把旧勾选映射到新 id，
+     * 不让用户「一更新勾选就全没了」。
+     */
+    const remap = consumeSelectionRemap();
+    if (Object.keys(remap).length > 0) {
+      chatStore.remapKnowledgeSelections(remap);
+    }
+
     if (imported > 0) {
       showToast(Locale.Settings.Knowledge.Imported(imported, chunks));
     }

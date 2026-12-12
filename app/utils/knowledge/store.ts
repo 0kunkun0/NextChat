@@ -111,6 +111,23 @@ export async function loadAllChunks(): Promise<KnowledgeChunk[]> {
   return all;
 }
 
+/** 重新导入文档时累积的「旧片段 id → 新片段 id」映射，等 UI 取走并应用 */
+const pendingSelectionRemap: Record<string, string> = {};
+
+/**
+ * 取走并清空「旧 id → 新 id」映射。
+ *
+ * 调用方（知识库设置页）拿到后把它应用到各会话的勾选片段上，
+ * 这样重新导入 = 更新，已选章节不会因为 id 变化被清掉。
+ */
+export function consumeSelectionRemap(): Record<string, string> {
+  const copy = { ...pendingSelectionRemap };
+  for (const key of Object.keys(pendingSelectionRemap)) {
+    delete pendingSelectionRemap[key];
+  }
+  return copy;
+}
+
 /** 导入一个 Markdown 文档；同名同内容会覆盖 */
 export async function importDoc(
   name: string,
@@ -129,6 +146,11 @@ export async function importDoc(
   const existing = (await listDocs()).find((doc) => doc.name === name);
   const id = existing?.id ?? makeDocId(name, hash);
 
+  // 旧记录（重新导入前）的分块，用来把旧勾选 id 映射到新 id
+  const previous = existing
+    ? await get<DocRecord>(docKey(existing.id), db())
+    : null;
+
   /**
    * 切分时**不要把过短的章节并进相邻章节**（minChars: 0）。
    *
@@ -144,8 +166,8 @@ export async function importDoc(
     ...options,
   });
   /**
-   * 片段 id 用「内容哈希」而不是序号：重新导入、章节增删都不会让
-   * 别的章节换 id（老数据的 `<docId>-<序号>` 仍然兼容）。
+   * 片段 id 用「标题路径哈希」：改内容不影响 id，插入 / 删除章节也不影响
+   * 其它章节（老数据的 `<docId>-<序号>` 仍然兼容）。
    */
   const seenIds = new Map<string, number>();
   const chunks: KnowledgeChunk[] = sections.map((section) => {
@@ -160,6 +182,27 @@ export async function importDoc(
       docName: name,
     };
   });
+
+  /**
+   * 重新导入时把旧片段的 id 映射到新 id（按标题路径匹配）。
+   *
+   * 用户语义上「重新导入 = 更新」：内容改过的章节应当保持勾选，
+   * 不应该因为 id 换了就被当成失效片段清掉。
+   */
+  if (previous?.chunks?.length) {
+    const used = new Set<string>();
+    for (const oldChunk of previous.chunks) {
+      const matched = chunks.find(
+        (chunk) =>
+          !used.has(chunk.id) && chunk.headingPath === oldChunk.headingPath,
+      );
+      if (!matched) continue;
+      used.add(matched.id);
+      if (matched.id !== oldChunk.id) {
+        pendingSelectionRemap[oldChunk.id] = matched.id;
+      }
+    }
+  }
 
   const doc: DocMeta = {
     id,

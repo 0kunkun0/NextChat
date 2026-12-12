@@ -5,10 +5,14 @@
  * 序号整体平移，会话里勾选的 id 就会指向**别的章节** —— 表现为
  * 「过一段时间勾选里多出来几个没选过的、又少了几个选过的」。
  *
- * 现在改成 `<docId>-<内容哈希>`：只要标题 + 正文没变，id 就不变，
- * 不受切片顺序影响；同一个文档里完全相同的两节加 `-2`、`-3` 区分。
+ * 现在改成 `<docId>-<标题路径哈希>`：**只看标题路径**，不看正文。
+ *   - 章节内容改了（补一段说明、改几个字）→ id 不变，勾选保留；
+ *   - 章节标题改名 / 标题被删掉 → id 变化（这是对的，那一节已经不是原来那节）；
+ *   - 在文档中间插入 / 删除章节 → 其它章节 id 不受影响。
+ * 同一文档里出现相同标题路径时，由调用方加 `-2`、`-3` 区分。
  *
- * 老数据仍然是 `<docId>-<序号>`，两种都要能识别。
+ * 老数据仍然是 `<docId>-<序号>` 或早期的 `<docId>-<内容哈希>`，两种都要能识别，
+ * 重新导入时由 store 负责把旧勾选映射到新 id（见 consumeSelectionRemap）。
  */
 
 /** 32 位 FNV-1a，输出 8 位小写十六进制 */
@@ -21,18 +25,23 @@ function fnv1a(text: string): string {
   return hash.toString(16).padStart(8, "0");
 }
 
-/** 一节内容的指纹（标题 + 正文） */
-export function sectionHash(headingPath: string, text: string): string {
-  return fnv1a(`${headingPath}\u0000${text}`);
+/**
+ * 一节的稳定指纹：**只用标题路径**。
+ *
+ * 第二个参数保留（老调用方 / 测试仍在传正文），但已不参与哈希 ——
+ * 内容是“同一节的更新”，改内容不该让勾选失效。
+ */
+export function sectionHash(headingPath: string, _text?: string): string {
+  return fnv1a(headingPath);
 }
 
 /** 生成稳定 id（同一文档里重复的节由调用方加后缀） */
 export function makeSectionId(
   docId: string,
   headingPath: string,
-  text: string,
+  _text?: string,
 ): string {
-  return `${docId}-${sectionHash(headingPath, text)}`;
+  return `${docId}-${sectionHash(headingPath)}`;
 }
 
 /**
