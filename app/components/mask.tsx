@@ -22,7 +22,7 @@ import {
   useAppConfig,
   useChatStore,
 } from "../store";
-import { MultimodalContent, ROLES } from "../client/api";
+import { ROLES } from "../client/api";
 import {
   Input,
   List,
@@ -39,12 +39,7 @@ import { useNavigate } from "react-router-dom";
 
 import chatStyle from "./chat.module.scss";
 import { memo, useCallback, useRef, useState } from "react";
-import {
-  copyToClipboard,
-  downloadAs,
-  getMessageImages,
-  readFromFile,
-} from "../utils";
+import { copyToClipboard, downloadAs, readFromFile } from "../utils";
 import { AttachmentChips, rebuildContent } from "./attachments";
 import type { ChatAttachment } from "../store/chat";
 import {
@@ -530,7 +525,9 @@ export function ContextPrompts(props: {
   );
 
   const removeContextPrompt = useCallback(
-    (i: number) => {
+    async (i: number) => {
+      // 对话设置里删的是一条条「预设对话」，误删不容易发现，先确认一次
+      if (!(await showConfirm(Locale.Context.DeletePromptConfirm))) return;
       update((context) => context.splice(i, 1));
     },
     [update],

@@ -143,9 +143,9 @@ const en: LocaleType = {
       GroupSelectHint:
         "Only search the checked groups; check none to search all groups",
       PickAllGroups: "All groups",
-      PickSelectedList: "Selected sections (remove individually)",
-      PickSelectedEmpty: "Nothing selected yet",
-      PickRemoveOne: "Remove",
+      PickSelectedOnly: (count: number) => `Selected only (${count})`,
+      PickShowAll: "Show all",
+      PickClearStale: (count: number) => `Clear stale (${count})`,
       PickStale: (count: number) => `${count} no longer exist`,
       PinnedPruned: (count: number) =>
         `Removed ${count} stale knowledge section(s) (document deleted or re-imported)`,
@@ -617,17 +617,27 @@ const en: LocaleType = {
       Downloaded: (name: string) => `Downloaded ${name}`,
       LocalOnly: "The knowledge base stays on this device and is not synced",
       Group: {
-        Title: "Knowledge Groups",
-        SubTitle:
-          "Tag documents to search by group. Legacy and untagged documents live in the “default” group. Select several documents to change their group at once",
+        Manage: "Manage groups",
         DefaultName: "Default",
-        BatchPlaceholder: "Enter a group name to apply to selected documents",
-        BatchApply: (count: number) => `Apply to ${count} document(s)`,
-        BatchNeedSelect: "Select documents first",
-        DocGroupLabel: "Group",
-        Summary: (groups: number, docs: number) =>
-          `${groups} group(s) · ${docs} document(s)`,
-        GroupCount: (group: string, count: number) => `${group} (${count})`,
+        ModalTitle: "Knowledge Groups",
+        ModalSubTitle:
+          "Tag documents to search by group. Legacy and untagged documents live in the “default” group. Click Edit on a group to rename it or change its documents",
+        NewGroup: "New group",
+        EditGroup: (name: string) => `Edit group: ${name}`,
+        FormHint:
+          "Leave the name empty for the “default” group; check the documents to put in this group, then save",
+        NamePlaceholder: "Group name",
+        SelectDocs: "Documents in this group",
+        Save: "Save group",
+        Saved: (name: string) => `Saved to group “${name}”`,
+        Edit: "Edit",
+        Delete: "Delete group",
+        DeleteConfirm: (name: string, count: number) =>
+          `Delete group “${name}”? Its ${count} document(s) will move back to “default” (the documents themselves are not deleted)`,
+        CancelEdit: "Cancel edit",
+        DocCount: (count: number) => `${count} document(s)`,
+        NeedName: "Enter a group name",
+        NeedOneDoc: "Check at least one document",
       },
     },
     DeepseekImport: {
@@ -1329,6 +1339,7 @@ const en: LocaleType = {
     Add: "Add a Prompt",
     Clear: "Context Cleared",
     Revert: "Revert",
+    DeletePromptConfirm: "Delete this preset prompt?",
   },
   Discovery: {
     Name: "Discovery",

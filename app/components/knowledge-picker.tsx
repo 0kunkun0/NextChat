@@ -43,6 +43,8 @@ export function KnowledgeSectionPicker(props: PickerProps) {
   const [groupFilter, setGroupFilter] = useState(
     props.groups?.length === 1 ? props.groups[0] : "",
   );
+  /** 只显示已勾选的片段（点操作栏里的小字按钮切换） */
+  const [selectedOnly, setSelectedOnly] = useState(false);
   const [visible, setVisible] = useState(PAGE_SIZE);
 
   const groups = useMemo(() => listKnowledgeGroups(sections), [sections]);
@@ -60,6 +62,7 @@ export function KnowledgeSectionPicker(props: PickerProps) {
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
     return sections.filter((section) => {
+      if (selectedOnly && !selected.has(section.id)) return false;
       if (groupFilter && normalizeKnowledgeGroup(section.group) !== groupFilter)
         return false;
       if (docFilter && section.docName !== docFilter) return false;
@@ -70,7 +73,7 @@ export function KnowledgeSectionPicker(props: PickerProps) {
         section.text.toLowerCase().includes(needle)
       );
     });
-  }, [sections, keyword, docFilter, groupFilter]);
+  }, [sections, keyword, docFilter, groupFilter, selected, selectedOnly]);
 
   const shown = filtered.slice(0, visible);
 
@@ -194,6 +197,38 @@ export function KnowledgeSectionPicker(props: PickerProps) {
                 ? ` · ${Locale.Chat.Knowledge.PickStale(staleSelected)}`
                 : ""}
             </span>
+            {/* 失效的勾选不在列表里，单独给个小字按钮清掉 */}
+            {staleSelected > 0 && (
+              <button
+                type="button"
+                className="knowledge-picker-link"
+                onClick={() =>
+                  setSelected((current) => {
+                    const ids = new Set(sections.map((s) => s.id));
+                    return new Set([...current].filter((id) => ids.has(id)));
+                  })
+                }
+              >
+                {Locale.Chat.Knowledge.PickClearStale(staleSelected)}
+              </button>
+            )}
+            {/* 已勾选清单改成小字按钮：点击后在下面的列表里筛选已勾选项 */}
+            {selected.size > 0 && (
+              <button
+                type="button"
+                className={`knowledge-picker-link${
+                  selectedOnly ? " is-active" : ""
+                }`}
+                onClick={() => {
+                  setSelectedOnly((v) => !v);
+                  setVisible(PAGE_SIZE);
+                }}
+              >
+                {selectedOnly
+                  ? Locale.Chat.Knowledge.PickShowAll
+                  : Locale.Chat.Knowledge.PickSelectedOnly(selected.size)}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelected(new Set())}
@@ -218,67 +253,6 @@ export function KnowledgeSectionPicker(props: PickerProps) {
             >
               {Locale.Chat.Knowledge.PickSelectFiltered(filtered.length)}
             </button>
-          </div>
-
-          {/* 已勾选条目清单：token 超预算时能看到都是哪些片段占的，逐条移除 */}
-          <div className="knowledge-picker-selected">
-            <div className="knowledge-picker-selected-title">
-              {Locale.Chat.Knowledge.PickSelectedList}
-            </div>
-            {selected.size === 0 ? (
-              <div className="knowledge-picker-empty">
-                {Locale.Chat.Knowledge.PickSelectedEmpty}
-              </div>
-            ) : (
-              <div className="knowledge-picker-selected-list">
-                {sections
-                  .filter((section) => selected.has(section.id))
-                  .map((section) => (
-                    <div
-                      key={section.id}
-                      className="knowledge-picker-selected-item"
-                    >
-                      <span className="knowledge-picker-selected-name">
-                        {section.docName} /{" "}
-                        {section.headingPath || section.heading}
-                      </span>
-                      <span className="knowledge-picker-selected-tokens">
-                        {Locale.Chat.Knowledge.PickTokens(section.estTokens)}
-                      </span>
-                      <button
-                        type="button"
-                        className="knowledge-picker-link"
-                        onClick={() => toggle(section.id, false)}
-                      >
-                        {Locale.Chat.Knowledge.PickRemoveOne}
-                      </button>
-                    </div>
-                  ))}
-                {/* 已失效的勾选（文档被删 / 重新导入）也列出来，方便清掉 */}
-                {[...selected]
-                  .filter((id) => !sections.some((s) => s.id === id))
-                  .map((id) => (
-                    <div
-                      key={id}
-                      className="knowledge-picker-selected-item is-stale"
-                    >
-                      <span className="knowledge-picker-selected-name">
-                        {id}
-                      </span>
-                      <span className="knowledge-picker-selected-tokens">
-                        {Locale.Chat.Knowledge.PickStale(1)}
-                      </span>
-                      <button
-                        type="button"
-                        className="knowledge-picker-link"
-                        onClick={() => toggle(id, false)}
-                      >
-                        {Locale.Chat.Knowledge.PickRemoveOne}
-                      </button>
-                    </div>
-                  ))}
-              </div>
-            )}
           </div>
 
           <div className="knowledge-picker-list">

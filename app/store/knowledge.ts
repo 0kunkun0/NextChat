@@ -20,7 +20,7 @@ import {
   type SearchHit,
 } from "../utils/knowledge/retrieval";
 import { tokenizeQuery } from "../utils/knowledge/tokenize";
-import { setDocsGroup as persistDocsGroup } from "../utils/knowledge/store";
+import { applyDocGroups as persistDocGroups } from "../utils/knowledge/store";
 import { showToast } from "../components/ui-lib";
 import { downloadAs } from "../utils";
 import Locale from "../locales";
@@ -50,6 +50,10 @@ type KnowledgeState = {
   setGroup: (
     ids: string[],
     group: string | null | undefined,
+  ) => Promise<number>;
+  /** 一次应用多组分组变更（改组名时避免重建两次索引） */
+  applyGroups: (
+    changes: Array<{ ids: string[]; group: string | null | undefined }>,
   ) => Promise<number>;
   remove: (id: string) => Promise<void>;
   clear: () => Promise<void>;
@@ -187,7 +191,11 @@ export const useKnowledgeStore = create<KnowledgeState>((set, get) => ({
   },
 
   async setGroup(ids, group) {
-    const changed = await persistDocsGroup(ids, group);
+    return get().applyGroups([{ ids, group }]);
+  },
+
+  async applyGroups(changes) {
+    const changed = await persistDocGroups(changes);
     if (changed > 0) {
       /**
        * 签名只看 id:hash，改分组不会变签名；但缓存的 chunk 上带着派生出来的

@@ -135,9 +135,9 @@ const cn = {
       PickGroup: "按分组检索",
       GroupSelectHint: "只从勾选的分组里检索；一个都不勾表示全部分组",
       PickAllGroups: "全部分组",
-      PickSelectedList: "已勾选的片段（可逐条移除）",
-      PickSelectedEmpty: "还没有勾选片段",
-      PickRemoveOne: "移除",
+      PickSelectedOnly: (count: number) => `只看已选（${count}）`,
+      PickShowAll: "显示全部",
+      PickClearStale: (count: number) => `清掉失效（${count}）`,
       PickStale: (count: number) => `其中 ${count} 节已失效`,
       PinnedPruned: (count: number) =>
         `已清掉 ${count} 个失效的知识库片段（文档可能被删除或重新导入过）`,
@@ -599,17 +599,26 @@ const cn = {
       Downloaded: (name: string) => `已下载 ${name}`,
       LocalOnly: "推荐使用 Markdown 文件导入",
       Group: {
-        Title: "知识库分组",
-        SubTitle:
-          "给文档打标记，按组检索。老文档和未分组文档都在「默认」组；可勾选多个文档后批量改分组",
+        Manage: "分组管理",
         DefaultName: "默认",
-        BatchPlaceholder: "输入分组名，应用到勾选的文档",
-        BatchApply: (count: number) => `应用到 ${count} 个文档`,
-        BatchNeedSelect: "请先勾选文档",
-        DocGroupLabel: "分组",
-        Summary: (groups: number, docs: number) =>
-          `${groups} 个分组 · ${docs} 个文档`,
-        GroupCount: (group: string, count: number) => `${group}（${count}）`,
+        ModalTitle: "知识库分组管理",
+        ModalSubTitle:
+          "给文档打标记，按组检索。老文档和未分组文档都在「默认」组；点某个分组的「编辑」可改组名或重新选择所含文档",
+        NewGroup: "新建分组",
+        EditGroup: (name: string) => `编辑分组：${name}`,
+        FormHint: "留空名称表示「默认」组；勾选要放进这个分组的文档后点保存",
+        NamePlaceholder: "输入分组名",
+        SelectDocs: "包含的文档",
+        Save: "保存分组",
+        Saved: (name: string) => `已保存到分组「${name}」`,
+        Edit: "编辑",
+        Delete: "删除分组",
+        DeleteConfirm: (name: string, count: number) =>
+          `删除分组「${name}」？其中 ${count} 个文档会移回「默认」组（文档本身不会被删除）`,
+        CancelEdit: "取消编辑",
+        DocCount: (count: number) => `包含 ${count} 个文档`,
+        NeedName: "请输入分组名称",
+        NeedOneDoc: "请至少勾选一个文档",
       },
     },
     DeepseekImport: {
@@ -1292,6 +1301,7 @@ const cn = {
     Add: "新增一条对话",
     Clear: "上下文已清除",
     Revert: "恢复上下文",
+    DeletePromptConfirm: "确认删除这条预设对话？",
   },
   Discovery: {
     Name: "发现",

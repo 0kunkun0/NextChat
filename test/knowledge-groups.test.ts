@@ -175,6 +175,25 @@ describe("知识库分组：持久化批量设置", () => {
     ).toBe("论文");
   });
 
+  test("applyDocGroups 一次应用多组变更（改组名场景）", async () => {
+    const { applyDocGroups, listDocs } = await import(
+      "../app/utils/knowledge/store"
+    );
+    const docs = await listDocs();
+    const [a, b] = docs;
+
+    // a 从「论文」改名到「代码」，b 从默认进「代码」
+    const changed = await applyDocGroups([
+      { ids: [a.id], group: "代码" },
+      { ids: [b.id], group: "代码" },
+    ]);
+    expect(changed).toBe(2);
+    const after = await listDocs();
+    expect(
+      after.every((d) => normalizeKnowledgeGroup(d.group) === "代码"),
+    ).toBe(true);
+  });
+
   test("loadAllChunks 从 DocMeta 派生 group", async () => {
     const { loadAllChunks } = await import("../app/utils/knowledge/store");
     const chunks = await loadAllChunks();

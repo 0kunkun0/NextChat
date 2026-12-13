@@ -262,17 +262,30 @@ export async function setDocsGroup(
   ids: string[],
   group: string | null | undefined,
 ): Promise<number> {
-  const target = new Set(ids);
+  return applyDocGroups([{ ids, group }]);
+}
+
+/**
+ * 一次事务里应用多组分组变更（改组名时会同时「移除的退回默认 + 选中的进新组」）。
+ * 一次写盘，调用方只需重建一次索引。
+ */
+export async function applyDocGroups(
+  changes: Array<{ ids: string[]; group: string | null | undefined }>,
+): Promise<number> {
+  const target = new Map<string, string>();
+  for (const change of changes) {
+    const g = normalizeKnowledgeGroup(change.group);
+    for (const id of change.ids) target.set(id, g);
+  }
   if (target.size === 0) return 0;
 
   const docs = await listDocs();
-  const normalized = normalizeKnowledgeGroup(group);
   let changed = 0;
   const next = docs.map((doc) => {
-    if (!target.has(doc.id)) return doc;
-    if (normalizeKnowledgeGroup(doc.group) === normalized) return doc;
+    const g = target.get(doc.id);
+    if (g === undefined || normalizeKnowledgeGroup(doc.group) === g) return doc;
     changed += 1;
-    return { ...doc, group: normalized };
+    return { ...doc, group: g };
   });
 
   if (changed === 0) return 0;

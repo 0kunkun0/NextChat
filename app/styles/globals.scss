@@ -742,51 +742,50 @@ pre {
   cursor: pointer;
   color: var(--link);
   font-size: 12px;
-}
 
-/* 已勾选片段清单：超预算时能对着删 */
-.knowledge-picker-selected {
-  border: var(--border-in-light);
-  border-radius: 8px;
-  padding: 8px;
-  max-height: 180px;
-  overflow-y: auto;
-}
-
-.knowledge-picker-selected-title {
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.knowledge-picker-selected-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.knowledge-picker-selected-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-
-  &.is-stale {
-    opacity: 0.7;
+  // 「只看已选」激活时加下划线，标明列表被筛选了
+  &.is-active {
+    text-decoration: underline;
+    font-weight: 600;
   }
 }
 
-.knowledge-picker-selected-name {
+/* 分组管理弹窗 */
+.knowledge-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.knowledge-groups-docnames {
   flex: 1;
   min-width: 0;
+  font-size: 12px;
+  opacity: 0.75;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.knowledge-picker-selected-tokens {
-  opacity: 0.7;
-  white-space: nowrap;
+.knowledge-groups-docs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.knowledge-groups-doc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.knowledge-groups-doc-group {
+  font-size: 11px;
+  opacity: 0.6;
 }
 
 /* 会话设置里的分组勾选 */

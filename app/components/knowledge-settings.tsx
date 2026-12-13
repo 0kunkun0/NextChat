@@ -1,13 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 
 import Locale from "../locales";
 import { useKnowledgeStore } from "../store/knowledge";
-import {
-  DEFAULT_KNOWLEDGE_GROUP,
-  listKnowledgeGroups,
-  normalizeKnowledgeGroup,
-} from "../utils/knowledge/groups";
 import { consumeSelectionRemap } from "../utils/knowledge/store";
+import { showKnowledgeGroupManager } from "./knowledge-group-manager";
 import { useChatStore } from "../store/chat";
 import {
   findAffectedSessions,
@@ -34,10 +30,6 @@ export function KnowledgeSettingsSection() {
   const appConfig = useAppConfig();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  /** 批量改分组时勾选的文档 */
-  const [checkedDocs, setCheckedDocs] = useState<Set<string>>(new Set());
-  const [batchGroup, setBatchGroup] = useState("");
-
   useEffect(() => {
     store.refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -45,52 +37,6 @@ export function KnowledgeSettingsSection() {
 
   const totalSections = store.docs.reduce((sum, doc) => sum + doc.chunks, 0);
   const totalChars = store.docs.reduce((sum, doc) => sum + doc.chars, 0);
-
-  const groups = useMemo(() => listKnowledgeGroups(store.docs), [store.docs]);
-  const groupCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const doc of store.docs) {
-      const g = normalizeKnowledgeGroup(doc.group);
-      counts.set(g, (counts.get(g) ?? 0) + 1);
-    }
-    return counts;
-  }, [store.docs]);
-
-  /** 显示分组名：default 按界面语言显示「默认」/「Default」 */
-  const groupName = (group: string) =>
-    group === DEFAULT_KNOWLEDGE_GROUP
-      ? Locale.Settings.Knowledge.Group.DefaultName
-      : group;
-
-  const toggleDoc = (id: string, checked: boolean) => {
-    setCheckedDocs((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-
-  /** 文档被删掉后，把它从批量勾选里移除，避免「应用到 1 个文档」点了没反应 */
-  const dropChecked = (ids: string[]) => {
-    const target = new Set(ids);
-    setCheckedDocs((prev) => {
-      const next = new Set([...prev].filter((id) => !target.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  };
-
-  const applyBatchGroup = async () => {
-    if (checkedDocs.size === 0) {
-      showToast(Locale.Settings.Knowledge.Group.BatchNeedSelect);
-      return;
-    }
-    const changed = await store.setGroup([...checkedDocs], batchGroup);
-    if (changed > 0) {
-      setCheckedDocs(new Set());
-      setBatchGroup("");
-    }
-  };
 
   const handleFiles = async (files: File[]) => {
     if (files.length === 0) return;
@@ -130,7 +76,6 @@ export function KnowledgeSettingsSection() {
     if (!confirmed) return;
 
     await store.remove(docId);
-    dropChecked([docId]);
     if (affected.length > 0) {
       cleanReferences([docId]);
       showToast(Locale.Settings.Knowledge.CleanedReferences(affected.length));
@@ -152,7 +97,6 @@ export function KnowledgeSettingsSection() {
     if (!confirmed) return;
 
     await store.clear();
-    dropChecked(store.docs.map((doc) => doc.id));
     if (affected.length > 0) {
       cleanReferences(docIds);
     }
@@ -197,11 +141,18 @@ export function KnowledgeSettingsSection() {
             onClick={() => inputRef.current?.click()}
           />
           {store.docs.length > 0 && (
-            <IconButton
-              icon={<DeleteIcon />}
-              text={Locale.Settings.Knowledge.ClearAll}
-              onClick={() => void handleClearAll()}
-            />
+            <>
+              {/* 分组管理单独成弹窗，不平铺在文档列表里 */}
+              <IconButton
+                text={Locale.Settings.Knowledge.Group.Manage}
+                onClick={() => void showKnowledgeGroupManager()}
+              />
+              <IconButton
+                icon={<DeleteIcon />}
+                text={Locale.Settings.Knowledge.ClearAll}
+                onClick={() => void handleClearAll()}
+              />
+            </>
           )}
         </div>
         <input
@@ -240,115 +191,27 @@ export function KnowledgeSettingsSection() {
         </Select>
       </ListItem>
 
-      {store.docs.length > 0 && (
-        <>
-          <ListItem
-            title={Locale.Settings.Knowledge.Group.Title}
-            subTitle={Locale.Settings.Knowledge.Group.SubTitle}
-          >
-            <span>
-              {Locale.Settings.Knowledge.Group.Summary(
-                groups.length,
-                store.docs.length,
-              )}
-            </span>
-          </ListItem>
-
-          {/* 各分组的文档数量，方便一眼看出分到哪些组 */}
-          <ListItem
-            subTitle={groups
-              .map((g) =>
-                Locale.Settings.Knowledge.Group.GroupCount(
-                  groupName(g),
-                  groupCounts.get(g) ?? 0,
-                ),
-              )
-              .join(" · ")}
-          >
-            <datalist id="knowledge-groups">
-              {groups.map((g) => (
-                <option key={g} value={g}></option>
-              ))}
-            </datalist>
-          </ListItem>
-
-          {/* 勾选多个文档后，统一设置一个分组 */}
-          <ListItem
-            subTitle={
-              checkedDocs.size > 0
-                ? Locale.Settings.Knowledge.Group.BatchApply(checkedDocs.size)
-                : Locale.Settings.Knowledge.Group.BatchNeedSelect
-            }
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <input
-                list="knowledge-groups"
-                type="text"
-                value={batchGroup}
-                placeholder={Locale.Settings.Knowledge.Group.BatchPlaceholder}
-                onChange={(e) => setBatchGroup(e.currentTarget.value)}
-              />
-              <IconButton
-                text={Locale.Settings.Knowledge.Group.BatchApply(
-                  checkedDocs.size,
-                )}
-                onClick={() => void applyBatchGroup()}
-              />
-            </div>
-          </ListItem>
-        </>
-      )}
-
-      {store.docs.map((doc) => {
-        const group = normalizeKnowledgeGroup(doc.group);
-        return (
-          <ListItem
-            key={doc.id}
-            title={doc.name}
-            subTitle={Locale.Settings.Knowledge.DocInfo(doc.chunks, doc.chars)}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              {/* 勾选 + 单独改分组（输入已有组名或新组名，回车 / 失焦生效） */}
-              <input
-                type="checkbox"
-                aria-label={doc.name}
-                checked={checkedDocs.has(doc.id)}
-                onChange={(e) => toggleDoc(doc.id, e.currentTarget.checked)}
-              />
-              <input
-                key={`${doc.id}:${group}`}
-                list="knowledge-groups"
-                type="text"
-                aria-label={Locale.Settings.Knowledge.Group.DocGroupLabel}
-                title={Locale.Settings.Knowledge.Group.DocGroupLabel}
-                defaultValue={group === DEFAULT_KNOWLEDGE_GROUP ? "" : group}
-                placeholder={groupName(DEFAULT_KNOWLEDGE_GROUP)}
-                style={{ width: "8em" }}
-                onBlur={(e) => {
-                  const next = e.currentTarget.value;
-                  if (normalizeKnowledgeGroup(next) !== group) {
-                    void store.setGroup([doc.id], next);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                }}
-              />
-              {/* 下载原始 Markdown：以前只能导出全部数据才能看到原文 */}
-              <IconButton
-                icon={<DownloadIcon />}
-                text={Locale.Settings.Knowledge.Download}
-                onClick={() => void store.downloadDoc(doc.id, doc.name)}
-              />
-              <IconButton
-                icon={<DeleteIcon />}
-                text={Locale.Settings.Knowledge.Remove}
-                onClick={() => void handleRemoveDoc(doc.id, doc.name)}
-              />
-            </div>
-          </ListItem>
-        );
-      })}
+      {store.docs.map((doc) => (
+        <ListItem
+          key={doc.id}
+          title={doc.name}
+          subTitle={Locale.Settings.Knowledge.DocInfo(doc.chunks, doc.chars)}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {/* 下载原始 Markdown：以前只能导出全部数据才能看到原文 */}
+            <IconButton
+              icon={<DownloadIcon />}
+              text={Locale.Settings.Knowledge.Download}
+              onClick={() => void store.downloadDoc(doc.id, doc.name)}
+            />
+            <IconButton
+              icon={<DeleteIcon />}
+              text={Locale.Settings.Knowledge.Remove}
+              onClick={() => void handleRemoveDoc(doc.id, doc.name)}
+            />
+          </div>
+        </ListItem>
+      ))}
 
       {store.docs.length === 0 && (
         <ListItem
