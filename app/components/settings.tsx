@@ -2988,6 +2988,17 @@ export function Settings() {
             />
           </ListItem>
 
+          {/* 管理控制台：命令在服务端执行，命令行工具用的是同一个接口 */}
+          <ListItem
+            title={Locale.Settings.Console.Title}
+            subTitle={Locale.Settings.Console.SubTitle}
+          >
+            <IconButton
+              text={Locale.Settings.Console.Open}
+              onClick={() => setShowConsole(true)}
+            />
+          </ListItem>
+
           <ListItem title={Locale.Settings.SendKey}>
             <Select
               aria-label={Locale.Settings.SendKey}
@@ -3536,17 +3547,6 @@ export function Settings() {
             }}
           />
         </List>
-
-        {/* 管理控制台：命令在服务端执行，命令行工具用的是同一个接口 */}
-        <ListItem
-          title={Locale.Settings.Console.Title}
-          subTitle={Locale.Settings.Console.SubTitle}
-        >
-          <IconButton
-            text={Locale.Settings.Console.Open}
-            onClick={() => setShowConsole(true)}
-          />
-        </ListItem>
 
         <DangerItems />
 
