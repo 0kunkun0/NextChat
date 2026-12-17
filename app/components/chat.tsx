@@ -76,6 +76,7 @@ import {
   webSearchFailureMessage,
 } from "../utils/web-search";
 import { clearDraft, createDraftWriter, readDraft } from "../utils/draft";
+import { DRAFT_RESTORED_EVENT } from "../utils/draft-sync";
 import { PINNED_BUDGET_TOKENS } from "../utils/knowledge/retrieval";
 import { migrateLegacySectionIds } from "../utils/knowledge/migrate";
 import {
@@ -1767,6 +1768,21 @@ function _Chat() {
     if (draft) applyUserInput(draft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.id]);
+
+  /**
+   * 云端草稿被「下载 / 归档恢复」覆盖后，立即回填当前会话输入框。
+   * 只在输入框为空时填充，避免覆盖用户正在敲的内容。
+   */
+  useEffect(() => {
+    const onDraftRestored = () => {
+      if (userInputRef.current) return;
+      const draft = readDraft(session.id);
+      if (draft) applyUserInput(draft);
+    };
+    window.addEventListener(DRAFT_RESTORED_EVENT, onDraftRestored);
+    return () =>
+      window.removeEventListener(DRAFT_RESTORED_EVENT, onDraftRestored);
+  }, [session.id, applyUserInput]);
 
   useEffect(() => {
     // 页面隐藏 / 关闭前把草稿立刻写掉（去抖的尾巴不能丢）

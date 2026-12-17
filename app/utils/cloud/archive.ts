@@ -22,6 +22,8 @@ export type CloudArchive = {
   state: Record<string, any>;
   /** 知识库（如果云端有） */
   knowledge?: any;
+  /** 输入框草稿（如果云端有；可能是明文 payload 或加密信封） */
+  draft?: any;
 };
 
 export const ARCHIVE_APP = "nextchat";
@@ -31,6 +33,7 @@ export const ARCHIVE_VERSION = 1;
 export function buildCloudArchive(options: {
   state: Record<string, any>;
   knowledge?: any;
+  draft?: any;
   backupName?: string;
 }): string {
   const archive: CloudArchive = {
@@ -42,6 +45,9 @@ export function buildCloudArchive(options: {
   };
   if (options.knowledge !== undefined && options.knowledge !== null) {
     archive.knowledge = options.knowledge;
+  }
+  if (options.draft !== undefined && options.draft !== null) {
+    archive.draft = options.draft;
   }
   return JSON.stringify(archive);
 }
@@ -81,6 +87,7 @@ export function parseCloudArchive(text: string): CloudArchive {
     backupName: typeof parsed.backupName === "string" ? parsed.backupName : "",
     state: parsed.state,
     knowledge: parsed.knowledge,
+    draft: parsed.draft,
   };
 }
 

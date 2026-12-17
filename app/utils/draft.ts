@@ -69,6 +69,25 @@ export function clearDraft(sessionId: string | undefined): void {
 }
 
 /**
+ * 枚举本地所有草稿对应的 sessionId（不含内容，只用于遍历）。
+ * 供云同步导出 / 覆盖时使用；遍历 localStorage 前缀，顺序不保证。
+ */
+export function listDraftSessionIds(): string[] {
+  const store = storage();
+  if (!store) return [];
+  const ids: string[] = [];
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key && key.startsWith(PREFIX)) ids.push(key.slice(PREFIX.length));
+    }
+  } catch {
+    // 隐私模式 / 读取受限：返回已收集到的部分
+  }
+  return ids;
+}
+
+/**
  * 去抖写入器：连续输入时只在停顿后写一次；返回的函数可以立即 flush。
  */
 export function createDraftWriter(

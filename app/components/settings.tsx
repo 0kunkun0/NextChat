@@ -105,6 +105,12 @@ import {
   hashKnowledge,
   importKnowledgeJson,
 } from "../utils/knowledge/sync";
+import {
+  DRAFT_SYNC_KEY,
+  applyRemoteDraftStore,
+  exportDraftJson,
+  prepareDraftStore,
+} from "../utils/draft-sync";
 import { useKnowledgeStore } from "../store/knowledge";
 import { LocalBackupSection } from "./local-backup";
 import { refreshServiceWorkerCache } from "../utils/sw-version";
@@ -887,6 +893,9 @@ function SyncItems() {
         return undefined;
       });
 
+      // 输入框草稿一起传：复用内容加密（开了加密就整包加密，否则明文）
+      const draftStore = await prepareDraftStore(bundle, exportDraftJson());
+
       const stats = await client.upload(
         local,
         (done, total) => setSyncProgress({ done, total }),
@@ -902,9 +911,10 @@ function SyncItems() {
             : undefined,
           // 勾选了「删除云端已不存在的会话」才传，且只对这一次生效
           deleteMissing: deleteMissingOnUpload,
-          extraStores: knowledgeJson
-            ? { [KNOWLEDGE_SYNC_KEY]: knowledgeJson }
-            : undefined,
+          extraStores: {
+            ...(knowledgeJson ? { [KNOWLEDGE_SYNC_KEY]: knowledgeJson } : {}),
+            [DRAFT_SYNC_KEY]: draftStore,
+          },
         },
       );
       if (deleteMissingOnUpload) setDeleteMissingOnUpload(false);
@@ -1033,6 +1043,9 @@ function SyncItems() {
       await applyRemoteKnowledge(remote);
       mark("knowledgeImport");
 
+      // 输入框草稿单独落到 localStorage（下载语义：云端覆盖本地草稿）
+      await applyRemoteDraftStore(remote, bundle);
+
       // 只有完整下载成功才会覆盖本地数据
       setLocalAppState(remote);
       mark("apply");
@@ -1105,6 +1118,9 @@ function SyncItems() {
       // 同步：知识库同样先落地（它不参与 mergeAppState 的会话/面具合并）
       await applyRemoteKnowledge(remote);
 
+      // 草稿本地优先：同步不落地云端草稿，保留本地草稿，最后随上传推回云端
+      delete remote[DRAFT_SYNC_KEY];
+
       const plan = planSync(local, remote, syncStore.lastSyncedHashes ?? {});
 
       let choices: Record<string, ConflictChoice> | null = {};
@@ -1144,6 +1160,10 @@ function SyncItems() {
           prepare: bundle ? makePrepareHook(bundle) : undefined,
           ...(bundle ? makeChunkHooks(bundle) : {}),
           extraIndex: bundle ? { enc: bundle.params } : undefined,
+          // 草稿本地优先：把本地草稿作为 extraStore 推上去，覆盖云端草稿
+          extraStores: {
+            [DRAFT_SYNC_KEY]: await prepareDraftStore(bundle, exportDraftJson()),
+          },
         },
       );
       syncStore.markSynced(syncedHashes);
@@ -1334,12 +1354,20 @@ function SyncItems() {
         }
       }
 
+      // 输入框草稿同理：云端有就用云端的（可能仍是加密信封），没有就导出本地的
+      let draft: any = remote[DRAFT_SYNC_KEY];
+      if (draft === undefined) {
+        draft = JSON.parse(exportDraftJson());
+      }
+
       const state = { ...remote };
       delete state[KNOWLEDGE_SYNC_KEY];
+      delete state[DRAFT_SYNC_KEY];
 
       const json = buildCloudArchive({
         state,
         knowledge,
+        draft,
         backupName: syncStore.upstash.username,
       });
       await downloadAs(json, archiveFileName());
@@ -1389,6 +1417,24 @@ function SyncItems() {
           ? archive.knowledge
           : JSON.stringify(archive.knowledge);
 
+      // 草稿：压缩包里可能是明文 payload，也可能是密文信封，分别处理
+      const draftRaw =
+        archive.draft === undefined
+          ? undefined
+          : typeof archive.draft === "string"
+          ? archive.draft
+          : JSON.stringify(archive.draft);
+      const draftIsEnvelope =
+        archive.draft &&
+        typeof archive.draft === "object" &&
+        (archive.draft as any).enc === true;
+      const draftStore =
+        draftRaw === undefined
+          ? undefined
+          : draftIsEnvelope
+          ? draftRaw
+          : await prepareDraftStore(bundle, draftRaw);
+
       await client.upload(
         archive.state,
         (done, total) => setSyncProgress({ done, total }),
@@ -1399,10 +1445,10 @@ function SyncItems() {
           prepare: bundle ? makePrepareHook(bundle) : undefined,
           extraIndex: bundle ? { enc: bundle.params } : undefined,
           ...(bundle ? makeChunkHooks(bundle) : {}),
-          extraStores:
-            knowledgeJson === undefined
-              ? undefined
-              : { [KNOWLEDGE_SYNC_KEY]: knowledgeJson },
+          extraStores: {
+            ...(knowledgeJson ? { [KNOWLEDGE_SYNC_KEY]: knowledgeJson } : {}),
+            ...(draftStore ? { [DRAFT_SYNC_KEY]: draftStore } : {}),
+          },
         },
       );
 
@@ -1413,6 +1459,14 @@ function SyncItems() {
           [KNOWLEDGE_SYNC_KEY]: archive.knowledge,
         } as any).catch((e) =>
           console.warn("[Archive] local knowledge restore failed", e),
+        );
+      }
+
+      // 草稿同样写回本地，本地/云端保持一致
+      if (archive.draft !== undefined) {
+        await applyRemoteDraftStore(
+          { [DRAFT_SYNC_KEY]: archive.draft } as any,
+          bundle,
         );
       }
 
