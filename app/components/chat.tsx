@@ -101,6 +101,7 @@ import {
   getMaxSizeMB,
   getUploadPurpose,
   isImageFile,
+  readAsDataURL,
   toChatAttachment,
   uploadFile,
 } from "../utils/attachments";
@@ -3079,6 +3080,11 @@ function _Chat() {
         try {
           const object = await uploadFile(file);
           const attachment = toChatAttachment(file, object);
+          // 图片附件保留本地 data URL，用于消息里的缩略图预览
+          // （走 Files API 的图片 content 是 file 块，getMessageImages 不会渲染它）
+          if (attachment.kind === "image") {
+            attachment.url = await readAsDataURL(file);
+          }
           // 上传完成：把占位 chip 换成真正带 file_id 的附件
           setAttachFiles((list) =>
             list.map((item) => (item.id === localId ? attachment : item)),
@@ -3724,6 +3730,7 @@ function _Chat() {
                             {/* 文件附件卡片：用户消息上可以直接删除（同时删云端文件） */}
                             <MessageAttachments
                               attachments={message.attachments}
+                              renderedImageUrls={messageImages}
                               onDelete={
                                 isUser
                                   ? (id) => {

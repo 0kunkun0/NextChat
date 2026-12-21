@@ -9,6 +9,7 @@ import { IconButton } from "./button";
 import { Markdown } from "./markdown";
 import { Modal, showToast } from "./ui-lib";
 import { copyToClipboard, useMobileScreen } from "../utils";
+import { compressImage } from "../utils/chat";
 
 import CopyIcon from "../icons/copy.svg";
 import EyeIcon from "../icons/eye.svg";
@@ -429,12 +430,18 @@ export function RealtimeChat(
     if (!picked) return;
     for (const file of Array.from(picked)) {
       if (!file.type.startsWith("image/")) continue;
-      if (file.size > 800 * 1024) {
+      try {
+        // 超过 800KB 自动压缩（canvas 等比缩放 + JPEG），而不是直接拒绝。
+        // compressImage 内部会先处理 HEIC/HEIF，所以 iPad 的 HEIF 也能走通。
+        const dataUrl =
+          file.size > 800 * 1024
+            ? await compressImage(file, 800 * 1024)
+            : await readAsDataUrl(file);
+        setImages((prev) => (prev.length >= 3 ? prev : [...prev, dataUrl]));
+      } catch (e) {
+        console.error("[Realtime] image read/compress failed", file.type, e);
         showToast(Locale.Realtime.ImageTooLarge);
-        continue;
       }
-      const dataUrl = await readAsDataUrl(file);
-      setImages((prev) => (prev.length >= 3 ? prev : [...prev, dataUrl]));
     }
   };
 

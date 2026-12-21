@@ -81,6 +81,14 @@ export type ChatMessageVariant = {
   audio_url?: string;
   tools?: ChatMessageTool[];
   isError?: boolean;
+  /** 这条候选回复的 token 用量（重新生成时按候选各自记录） */
+  usage?: {
+    promptTokens?: number;
+    completionTokens?: number;
+    totalTokens?: number;
+    cachedTokens?: number;
+    reasoningTokens?: number;
+  };
 };
 
 export type ChatMessage = RequestMessage & {
@@ -184,6 +192,7 @@ export function snapshotMessage(message: ChatMessage): ChatMessageVariant {
     audio_url: message.audio_url,
     tools: message.tools,
     isError: message.isError,
+    usage: message.usage,
   };
 }
 
@@ -209,6 +218,7 @@ export function applyMessageVariant(
   message.audio_url = variant.audio_url;
   message.tools = variant.tools;
   message.isError = variant.isError;
+  message.usage = variant.usage;
 }
 
 /**
@@ -1089,6 +1099,7 @@ export const useChatStore = createPersistStore(
               variant.tools = botMessage.tools;
               variant.isError = botMessage.isError;
               variant.audio_url = botMessage.audio_url;
+              variant.usage = botMessage.usage;
             }
 
             message.content = botMessage.content;
@@ -1097,6 +1108,7 @@ export const useChatStore = createPersistStore(
             message.tools = botMessage.tools;
             message.isError = botMessage.isError;
             message.streaming = botMessage.streaming;
+            message.usage = botMessage.usage;
 
             session.messages = session.messages.concat();
           });
@@ -1205,6 +1217,7 @@ export const useChatStore = createPersistStore(
             message.streaming = botMessage.streaming;
             message.model = botMessage.model;
             message.isError = botMessage.isError;
+            message.usage = botMessage.usage;
 
             session.messages = session.messages.concat();
           });

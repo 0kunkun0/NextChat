@@ -66,11 +66,19 @@ export function AttachmentChips(props: {
 export function MessageAttachments(props: {
   attachments?: ChatAttachment[];
   onDelete?: (id: string) => void;
+  /** 已经作为 content 的 image_url 块渲染成缩略图的图片 url，避免重复显示 */
+  renderedImageUrls?: string[];
 }) {
-  // 图片已经由消息里的缩略图单独渲染，这里只列文件卡片，避免重复显示
-  const items = (props.attachments ?? []).filter(
-    (item) => item.kind === "file" || !item.url,
-  );
+  // 图片如果已经作为 content 的 image_url 块被消息缩略图渲染，就跳过；
+  // 走 Files API 上传的图片（content 是 file 块）不会被 getMessageImages 渲染，
+  // 仍要在这里显示缩略图。
+  const rendered = new Set(props.renderedImageUrls ?? []);
+  const items = (props.attachments ?? []).filter((item) => {
+    if (item.kind === "image" && item.url && rendered.has(item.url)) {
+      return false;
+    }
+    return true;
+  });
   if (items.length === 0) return null;
 
   return (

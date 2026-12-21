@@ -130,10 +130,12 @@ export function rebuildContent(
   if (text) blocks.push({ type: "text", text });
 
   for (const item of attachments) {
-    if (item.kind === "image" && item.url) {
-      blocks.push({ type: "image_url", image_url: { url: item.url } });
-    } else if (item.fileId) {
+    // 走 Files API 的附件（含图片）用 file 块；fileId 优先于本地 url，
+    // 否则给图片补了 url 用于预览后，编辑会把 file 块误改成 image_url 块
+    if (item.fileId) {
       blocks.push({ type: "file", file_id: item.fileId });
+    } else if (item.kind === "image" && item.url) {
+      blocks.push({ type: "image_url", image_url: { url: item.url } });
     }
   }
   return blocks;

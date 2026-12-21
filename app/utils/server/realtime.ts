@@ -200,10 +200,14 @@ export function buildRealtimeMessage(input: {
     return { ok: false, error: "too-many-attachments" };
   }
   for (const image of images) {
-    if (!image.startsWith("data:image/")) {
+    const isDataUrl = image.startsWith("data:image/");
+    // storeRealtimeImages 会把 data URL 拆成 `/api/realtime/image/<id>` 再入库，
+    // 所以这里除了 data URL，还要认这种已入库的 URL 形态。
+    const isStoredUrl = image.startsWith("/api/realtime/image/");
+    if (!isDataUrl && !isStoredUrl) {
       return { ok: false, error: "invalid-image" };
     }
-    if (image.length > MAX_ATTACHMENT_BASE64) {
+    if (isDataUrl && image.length > MAX_ATTACHMENT_BASE64) {
       return { ok: false, error: "attachment-too-large" };
     }
   }
