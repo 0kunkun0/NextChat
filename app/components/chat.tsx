@@ -15,7 +15,7 @@ import RenameIcon from "../icons/rename.svg";
 import EditIcon from "../icons/rename.svg";
 import ExportIcon from "../icons/share.svg";
 import UploadIcon from "../icons/upload.svg";
-import ReturnIcon from "../icons/return.svg";
+import MenuIcon from "../icons/menu.svg";
 import CopyIcon from "../icons/copy.svg";
 import SpeakIcon from "../icons/speak.svg";
 import SpeakStopIcon from "../icons/speak-stop.svg";
@@ -71,6 +71,8 @@ import { useSyncStore } from "../store/sync";
 import { useKnowledgeStore } from "../store/knowledge";
 import { useScrollTargetStore } from "../store/scroll-target";
 import { useAuthStore } from "../store/auth";
+import { useLayoutStore } from "../store/layout";
+import { useRealtimeChatStore } from "../store/realtime";
 import {
   buildWebSearchPrompt,
   webSearchFailureMessage,
@@ -3203,22 +3205,34 @@ function _Chat() {
 
   const [showChatSidePanel, setShowChatSidePanel] = useState(false);
 
+  // 左上角的「展开/收起侧边栏」按钮：所有设备上都放在返回键原来的位置。
+  const sidebarOpen = useLayoutStore((state) => state.sidebarOpen);
+  const unread = useRealtimeChatStore((state) => state.unread);
+
   return (
     <>
       <div className={styles.chat} key={session.id}>
         <div className="window-header" data-tauri-drag-region>
-          {isMobileScreen && (
-            <div className="window-actions">
-              <div className={"window-action-button"}>
-                <IconButton
-                  icon={<ReturnIcon />}
-                  bordered
-                  title={Locale.Chat.Actions.ChatList}
-                  onClick={() => navigate(Path.Home)}
-                />
-              </div>
+          <div className="window-actions">
+            <div
+              className={clsx("window-action-button", styles["sidebar-toggle"])}
+            >
+              <IconButton
+                icon={<MenuIcon />}
+                bordered
+                title={Locale.Home.OpenSidebar}
+                onClick={() => useLayoutStore.getState().toggleSidebar()}
+              />
+              {unread > 0 && !sidebarOpen && (
+                <span
+                  className={styles["sidebar-toggle-badge"]}
+                  aria-label={Locale.Realtime.Unread(unread)}
+                >
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
             </div>
-          )}
+          </div>
 
           <div
             className={clsx("window-header-title", styles["chat-body-title"])}

@@ -468,58 +468,6 @@
   box-shadow: 0 0 0 2px var(--white);
 }
 
-/* ------------------- 侧边栏默认收起（左上角按钮展开） ------------------- */
-
-/* 左上角圆形菜单按钮的定位容器（未读红点也挂在这里） */
-.sidebar-fab-wrap {
-  position: absolute;
-  /*
-   * top 由 JS 量页头（.window-header）的实际高度后写进 --sidebar-fab-top，
-   * 保证按钮中心与页头垂直中心对齐（页头高度会随副标题 / iPad 留白变化）。
-   * 兜底值用于首帧还没量到的时候。
-   */
-  top: var(--sidebar-fab-top, calc(env(safe-area-inset-top, 0px) + 11px));
-  left: 10px;
-  z-index: 30;
-}
-
-/* 圆形菜单按钮本身 */
-.sidebar-fab {
-  position: relative;
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
-  padding: 0;
-  border-radius: 50%;
-  background-color: var(--white);
-  color: var(--black);
-  border: var(--border-in-light);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-
-  &:hover {
-    background-color: var(--hover-color);
-  }
-}
-
-/* 收起侧边栏时，实时聊天的未读红点挂在菜单按钮上 */
-.sidebar-fab-badge {
-  position: absolute;
-  top: -3px;
-  right: -5px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: #e5484d;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
-  text-align: center;
-  pointer-events: none;
-  box-shadow: 0 0 0 2px var(--white);
-}
-
 /* 遮罩：移动端点空白处收起侧边栏；桌面端不需要 */
 .sidebar-backdrop {
   position: absolute;
@@ -552,12 +500,7 @@
   }
 }
 
-/* iPad 台前调度：红绿灯画在窗口左上角，展开按钮挪到它右边、侧边栏标题往下让 */
+/* iPad 台前调度：红绿灯画在窗口左上角，侧边栏标题往下让 */
 :global(body.ipad-windowed) .sidebar-header {
   padding-top: 52px;
-}
-
-/* iPad 台前调度：按钮右移避开红绿灯（top 仍由 --sidebar-fab-top 决定） */
-:global(body.ipad-windowed) .sidebar-fab-wrap {
-  left: calc(env(safe-area-inset-left, 0px) + 84px);
 }

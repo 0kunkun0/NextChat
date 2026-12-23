@@ -385,13 +385,22 @@ export function SideBar(props: { className?: string }) {
               </span>
             )}
           </div>
-          <IconButton
-            icon={<DiscoveryIcon />}
-            text={shouldNarrow ? undefined : Locale.Discovery.Name}
-            className={styles["sidebar-bar-button"]}
-            onClick={() => setshowDiscoverySelector(true)}
-            shadow
-          />
+          {/*
+            发现按钮 + 下拉都要标记 data-sidebar-keep-open：
+            窄屏上点它们不能触发「收起侧边栏」，否则下拉一弹出就被收走了。
+          */}
+          <div
+            className={styles["sidebar-bar-button-wrap"]}
+            data-sidebar-keep-open
+          >
+            <IconButton
+              icon={<DiscoveryIcon />}
+              text={shouldNarrow ? undefined : Locale.Discovery.Name}
+              className={styles["sidebar-bar-button"]}
+              onClick={() => setshowDiscoverySelector(true)}
+              shadow
+            />
+          </div>
           {/* 清掉本地 SW / 缓存并重载：改了代码但 PWA 还在跑旧版本时用 */}
           <IconButton
             icon={<ReloadIcon />}
@@ -405,20 +414,22 @@ export function SideBar(props: { className?: string }) {
           />
         </div>
         {showDiscoverySelector && (
-          <Selector
-            items={[
-              ...DISCOVERY.map((item) => {
-                return {
-                  title: item.name,
-                  value: item.path,
-                };
-              }),
-            ]}
-            onClose={() => setshowDiscoverySelector(false)}
-            onSelection={(s) => {
-              navigate(s[0], { state: { fromHome: true } });
-            }}
-          />
+          <div data-sidebar-keep-open>
+            <Selector
+              items={[
+                ...DISCOVERY.map((item) => {
+                  return {
+                    title: item.name,
+                    value: item.path,
+                  };
+                }),
+              ]}
+              onClose={() => setshowDiscoverySelector(false)}
+              onSelection={(s) => {
+                navigate(s[0], { state: { fromHome: true } });
+              }}
+            />
+          </div>
         )}
       </SideBarHeader>
       <SideBarBody

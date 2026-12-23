@@ -1083,3 +1083,27 @@
     border-color: #17809a;
   }
 }
+
+/* 左上角「展开/收起侧边栏」按钮：挂未读红点的相对定位容器 */
+.sidebar-toggle {
+  position: relative;
+}
+
+/* 侧边栏收起时，实时聊天未读红点挂在这个按钮上 */
+.sidebar-toggle-badge {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e5484d;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--white);
+}

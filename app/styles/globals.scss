@@ -31,29 +31,38 @@
 @mixin dark {
   --theme: dark;
 
-  /* color */
-  --white: rgb(2, 2, 2);
+  /*
+   * 深色配色对齐 DeepSeek 官方 web 示例（chat-demo 的 neutral-bluish 蓝灰中性色），
+   * 不再用纯黑：纯黑发「死」、缺层次，侧边栏和主背景糊成一片。
+   *
+   * 层次（由深到浅，参考 DeepSeek）：
+   *   主背景           rgb(21,21,23) ≈ #151517  (bg-base)
+   *   侧边栏 / 次背景  rgb(27,27,28) ≈ #1b1b1c  (sidebar / layer)
+   *   气泡 / 条目      rgb(44,44,46) ≈ #2c2c2e  (bubble / item)
+   *   hover           rgb(53,54,56) ≈ #353638
+   */
+  --white: rgb(21, 21, 23);
   /*
    * 深色模式下的“正文色”。
-   * 原来是 rgb(187,187,187)（约 73% 灰），在纯黑背景上偏灰、发闷；
+   * 原来是 rgb(187,187,187)（约 73% 灰），在深色背景上偏灰、发闷；
    * 提到近白但保留一点点灰，避免纯白刺眼。
    */
   --black: rgb(235, 235, 235);
-  --gray: rgb(21, 21, 21);
+  --gray: rgb(27, 27, 28);
   --primary: rgb(29, 147, 171);
-  --second: rgb(50, 59, 62);
-  --hover-color: #080808;
+  --second: rgb(44, 44, 46);
+  --hover-color: rgb(44, 44, 46);
 
   --bar-color: rgba(255, 255, 255, 0.1);
 
-  --border-in-light: 1px solid rgba(255, 255, 255, 0.192);
+  --border-in-light: 1px solid rgba(255, 255, 255, 0.12);
 
   --theme-color: var(--gray);
 
-  /* 侧边栏：跟主区域一致的纯黑 */
-  --sidebar-color: rgb(2, 2, 2);
-  --sidebar-item-color: rgb(26, 26, 26);
-  --sidebar-hover-color: rgb(40, 40, 40);
+  /* 侧边栏：比主背景亮一档，形成层次 */
+  --sidebar-color: rgb(27, 27, 28);
+  --sidebar-item-color: rgb(44, 44, 46);
+  --sidebar-hover-color: rgb(53, 54, 56);
   --sidebar-text-color: var(--black);
 
   div:not(.no-dark) > svg {
@@ -1437,10 +1446,6 @@ body.sidebar-collapsed {
   --window-content-width: 100%;
 }
 
-/* 给左上角的「展开侧边栏」按钮让出位置，避免压住标题 / 返回键 */
-body.sidebar-collapsed .window-header {
-  padding-left: 52px;
-}
 /* ------------------ iPad 台前调度：给系统红绿灯让位 ------------------ */
 
 /*
