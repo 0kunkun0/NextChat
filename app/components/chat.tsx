@@ -59,6 +59,7 @@ import {
   getMessageVariantCount,
   getMessageVariantIndex,
   ModelType,
+  snapshotMessage,
   SubmitKey,
   Theme,
   useAccessStore,
@@ -760,6 +761,11 @@ function useScrollToBottom(
     return true;
   }, []);
 
+  /** 标记一次「程序性滚动」：scroll 事件到达目标位置时会被 consume 掉 */
+  const markProgrammaticScroll = useCallback((target: number) => {
+    programmaticTargetRef.current = target;
+  }, []);
+
   const scrollDomToBottom = useCallback(() => {
     const dom = scrollRef.current;
     if (dom) {
@@ -917,6 +923,7 @@ function useScrollToBottom(
     scrollToBottomManual,
     resetFollow,
     consumeProgrammaticScroll,
+    markProgrammaticScroll,
     /** 告诉滚动逻辑「用户自己动过了」：这一轮不再钉顶部 */
     notifyUserScroll,
   };
@@ -1656,6 +1663,7 @@ function _Chat() {
     scrollToBottomManual,
     resetFollow,
     consumeProgrammaticScroll,
+    markProgrammaticScroll,
     notifyUserScroll,
   } = useScrollToBottom(
     scrollRef,
@@ -2627,6 +2635,9 @@ function _Chat() {
     const anchor = scrollAnchorRef.current;
     if (!anchor) return;
     scrollAnchorRef.current = null;
+    // 无论下面能否成功恢复，都要解锁：否则锚点元素没渲染出来时，
+    // loadingEarlier 会一直卡住，之后再也补不进更早的历史
+    loadingEarlierRef.current = false;
 
     const dom = scrollRef.current;
     if (!dom) return;
@@ -2640,6 +2651,10 @@ function _Chat() {
       const current = anchor.mode === "top" ? rect.top : rect.bottom;
       // 把锚定的那条消息挪回原来的位置
       dom.scrollTop += current - anchor.offset;
+      // 标记这次是程序性滚动：它触发的 scroll 事件不要被当成用户操作，
+      // 否则当补进来的内容很矮（scrollTop 仍落在顶部阈值内）时会连环补页，
+      // 滚动位置越跳越乱
+      markProgrammaticScroll(dom.scrollTop);
     } else {
       /**
        * 锚点元素没渲染出来（比如刚补的那页被 markdown 撑高、或元素在窗口外）：
@@ -2649,11 +2664,10 @@ function _Chat() {
       const delta = dom.scrollHeight - anchor.scrollHeight;
       if (delta !== 0) {
         dom.scrollTop = Math.max(0, anchor.scrollTop + delta);
+        markProgrammaticScroll(dom.scrollTop);
       }
     }
-
-    loadingEarlierRef.current = false;
-  }, [msgRenderIndex]);
+  }, [msgRenderIndex, markProgrammaticScroll]);
 
   // 装不满一屏时主动往前补历史：这种内容高度下滚动条没有可滚动空间，
   // scroll 事件不会触发，“滚到顶部加载更多”永远等不到
@@ -3481,6 +3495,18 @@ function _Chat() {
                                           rebuildContent,
                                         );
                                         Object.assign(m, edited);
+
+                                        // 同步候选快照：消息本体 content 必须和
+                                        // variants[variantIndex] 保持一致，否则带候选的
+                                        // 消息编辑后再「重新生成」会用旧快照把编辑内容顶掉
+                                        if (m.variants?.length) {
+                                          const vIdx = Math.min(
+                                            Math.max(m.variantIndex ?? 0, 0),
+                                            m.variants.length - 1,
+                                          );
+                                          m.variants = m.variants.slice();
+                                          m.variants[vIdx] = snapshotMessage(m);
+                                        }
 
                                         // 换数组引用，触发消息列表 / 引用标记重算
                                         current.messages =
