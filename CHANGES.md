@@ -126,7 +126,7 @@ test/                    Jest 测试（127 套 / 837 条）
 
 - **DeepSeek 会话导入**：支持
   - 新版 zip（`manifest.json` + `chat_session_index.json` + `chat_sessions/*.json`）；
-  - 老版 `conversations.json`（`mapping` 消息树 + `fragments`），支持直接选 JSON；
+  - 老版 `conversations.json`（`mapping` 消息树 + `fragments`），支持直接选 JSON。沿「最后一个子节点」把消息树展平成一条链；老版节点 id 可能是数字（`parent` 是数字而 mapping 键是字符串），已做宽松比较，否则子节点匹配不上、链在中间静默截断；链上「无 fragments」的占位节点（系统消息/被撤回/工具调用）会跳过，但 id 用「已入列消息数」连续生成，避免 `parent_id` 断裂导致整条会话导入失败；
   - 同标题会话会**追加**到已有会话末尾（自动去掉重叠部分），实现“老版 + 新版拼起来”。
 - **本地备份**：IndexedDB 快照，可恢复、可删除、可调保留数量。
 - **远程备份导入**：同一个 Upstash 库里其它备份的会话。

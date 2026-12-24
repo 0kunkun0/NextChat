@@ -230,6 +230,104 @@ describe("老版本 conversations.json 导入", () => {
     expect(result.imported).toHaveLength(0);
     expect(result.skipped[0].id).toBe("empty");
   });
+
+  test("链中间有「无 fragments」的节点：跳过但不截断、不失败", () => {
+    const conversation = makeConversation({
+      mapping: {
+        root: { id: "root", parent: null, children: ["1"], message: null },
+        "1": {
+          id: "1",
+          parent: "root",
+          children: ["2"],
+          message: {
+            inserted_at: "2025-10-15T18:16:20.95+08:00",
+            fragments: [{ type: "REQUEST", content: "第一问" }],
+          },
+        },
+        "2": {
+          id: "2",
+          parent: "1",
+          children: ["3"],
+          message: {
+            inserted_at: "2025-10-15T18:16:20.96+08:00",
+            fragments: [{ type: "RESPONSE", content: "第一答" }],
+          },
+        },
+        // 无 fragments 的占位节点（系统消息 / 被撤回 / 工具调用）
+        "3": {
+          id: "3",
+          parent: "2",
+          children: ["4"],
+          message: { inserted_at: "2025-10-15T18:16:20.97+08:00" },
+        },
+        "4": {
+          id: "4",
+          parent: "3",
+          children: ["5"],
+          message: {
+            inserted_at: "2025-10-15T18:16:21.00+08:00",
+            fragments: [{ type: "REQUEST", content: "第二问" }],
+          },
+        },
+        "5": {
+          id: "5",
+          parent: "4",
+          children: [],
+          message: {
+            inserted_at: "2025-10-15T18:16:21.01+08:00",
+            fragments: [{ type: "RESPONSE", content: "第二答" }],
+          },
+        },
+      },
+    });
+
+    const result = parseDeepseekExport(bytesOf([conversation]));
+    expect(result.skipped).toHaveLength(0);
+    expect(result.imported).toHaveLength(1);
+    const msgs = result.imported[0].session.messages;
+    expect(msgs.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(msgs[3].content).toContain("第二答");
+  });
+
+  test("parent 是数字（不是字符串）：也能沿链走完，不截断", () => {
+    const conversation = {
+      id: "conv-num",
+      title: "数字 parent",
+      inserted_at: "2025-10-15T18:16:20.443+08:00",
+      updated_at: "2025-10-15T19:00:13.763+08:00",
+      mapping: {
+        "1": {
+          id: 1,
+          parent: null,
+          message: {
+            inserted_at: "2025-10-15T18:16:20.95+08:00",
+            fragments: [{ type: "REQUEST", content: "问题" }],
+          },
+        },
+        "2": {
+          id: 2,
+          parent: 1,
+          message: {
+            inserted_at: "2025-10-15T18:16:20.96+08:00",
+            fragments: [{ type: "RESPONSE", content: "回答" }],
+          },
+        },
+      },
+    };
+
+    const result = parseDeepseekExport(bytesOf([conversation]));
+    expect(result.skipped).toHaveLength(0);
+    expect(result.imported).toHaveLength(1);
+    expect(
+      result.imported[0].session.messages.map((m) => m.role),
+    ).toEqual(["user", "assistant"]);
+    expect(result.imported[0].session.messages[1].content).toContain("回答");
+  });
 });
 
 describe("stripOverlappingPrefix（新导出拼到老对话后面）", () => {

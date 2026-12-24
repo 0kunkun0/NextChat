@@ -348,7 +348,7 @@ export function legacyToConversationFile(
   const chain = legacyMessageChain(mapping);
 
   const messages: DeepseekMessage[] = [];
-  chain.forEach((entry, position) => {
+  chain.forEach((entry) => {
     const source = entry.message ?? {};
     const fragments: DeepseekFragment[] = Array.isArray(source.fragments)
       ? source.fragments.map((fragment: { type?: string }) => ({ ...fragment }))
@@ -367,9 +367,15 @@ export function legacyToConversationFile(
     if (fragments.length === 0) return;
 
     const isUser = fragments.some((fragment) => fragment.type === "REQUEST");
+    // 用「已入列的消息数」生成连续 id：老版导出里常有「无 fragments」的
+    // 节点（系统消息 / 被撤回 / 工具占位）被跳过，此时不能拿 position 当下标，
+    // 否则 parent_id 会指向一个根本没入列的消息，selectBranch 回溯时抛
+    // 「missing parent」，整条会话导入失败（表现为导入后被截断/丢失）。
+    const id = messages.length + 1;
     messages.push({
-      id: position + 1,
-      parent_id: position === 0 ? null : position,
+      id,
+      parent_id:
+        messages.length === 0 ? null : messages[messages.length - 1].id,
       role: isUser ? "USER" : "ASSISTANT",
       status: "FINISHED",
       inserted_at:
@@ -423,10 +429,18 @@ function legacyMessageChain(
       ? node.children.filter((child: string) => !!nodes[child])
       : [];
     const extra = entries
-      .filter(
-        ([childKey, childNode]) =>
-          childNode?.parent === currentKey && !declared.includes(childKey),
-      )
+      .filter(([childKey, childNode]) => {
+        if (declared.includes(childKey)) return false;
+        const parent = childNode?.parent;
+        // 老版导出的 parent 可能是数字（内部用数字 id），而 mapping 的键
+        // 一定是字符串。用宽松比较，否则会因类型不一致漏掉子节点，
+        // 消息链在中间提前截断（后面的消息静默丢失、不报错）。
+        return (
+          parent !== null &&
+          parent !== undefined &&
+          String(parent) === String(currentKey)
+        );
+      })
       .map(([childKey]) => childKey);
     const children: string[] = [...declared, ...extra];
     if (children.length === 0) break;
