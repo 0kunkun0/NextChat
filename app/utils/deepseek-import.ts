@@ -397,7 +397,7 @@ export function legacyToConversationFile(
   };
 }
 
-/** 从根节点沿「最后一个子节点」往下走，得到一条线性的消息链 */
+/** 从根节点沿「最深分支」往下走，得到一条线性的消息链 */
 function legacyMessageChain(
   mapping: DeepseekLegacyConversation["mapping"],
 ): Array<{ key: string; message: any }> {
@@ -410,6 +410,37 @@ function legacyMessageChain(
     entries.find(([, node]) => node?.parent === null) ??
     entries.find(([key, node]) => key === "root" || node?.id === "root") ??
     entries[0];
+
+  // 预计算每个节点到最深叶子的「消息数」（含自己）。
+  //
+  // 老版导出是一棵「重新生成产生大量分支」的树：同一个提问可能有几十个
+  // RESPONSE 子节点，其中大多数是死胡同（用户重新生成后没再继续），只有
+  // 一条通往后面更长的对话。选分支必须挑「聊得最久」的那条，而不是
+  // 「最后插入」的——后者会选到用户后来回头重新生成、但没再继续的孤立回复，
+  // 把整条对话在中间截断（几十条变成十几条）。
+  const depthCache = new Map<string, number>();
+  const depthOf = (key: string, seen: Set<string>): number => {
+    const cached = depthCache.get(key);
+    if (cached !== undefined) return cached;
+    if (seen.has(key)) return 0;
+    seen.add(key);
+
+    const nodeChildren = nodes[key]?.children;
+    const children = (Array.isArray(nodeChildren) ? nodeChildren : []).filter(
+      (child: string) => !!nodes[child],
+    );
+
+    let best = 0;
+    for (const child of children) {
+      const next = new Set(seen);
+      best = Math.max(best, 1 + depthOf(child, next));
+    }
+    seen.delete(key);
+
+    const depth = children.length === 0 ? 1 : best;
+    depthCache.set(key, depth);
+    return depth;
+  };
 
   const chain: Array<{ key: string; message: any }> = [];
   const visited = new Set<string>();
@@ -445,15 +476,20 @@ function legacyMessageChain(
     const children: string[] = [...declared, ...extra];
     if (children.length === 0) break;
 
-    // 重新生成会产生多个子节点：按插入时间取最新的那个
+    // 多个子节点：挑「通往最深叶子」的那条（聊得最久），深度相同时
+    // 再按插入时间取最新，避免选到死胡同回复把对话截断
     const nextKey =
       children.length === 1
         ? children[0]
-        : [...children].sort(
-            (a, b) =>
+        : [...children].sort((a, b) => {
+            const da = depthOf(a, new Set());
+            const db = depthOf(b, new Set());
+            if (da !== db) return da - db;
+            return (
               timeOf(nodes[a]?.message?.inserted_at) -
-              timeOf(nodes[b]?.message?.inserted_at),
-          )[children.length - 1];
+              timeOf(nodes[b]?.message?.inserted_at)
+            );
+          })[children.length - 1];
     cursor = [nextKey, nodes[nextKey]];
   }
 
@@ -697,6 +733,20 @@ function describeReply(
           if (url && title) lines.push(`- [${title}](${url})`);
           else if (url) lines.push(url);
           else if (title) lines.push(title);
+        }
+        if (lines.length > 0) blocks.push(lines.join("\n"));
+        break;
+      }
+      // 老版导出的联网搜索片段（新版叫 TOOL_SEARCH，老版叫 SEARCH）：
+      // 只把引用的网页列成链接行，避免搜索结果被静默丢掉
+      case "SEARCH": {
+        if (!options.includeWeb) break;
+        const results = Array.isArray(fragment.results) ? fragment.results : [];
+        const lines: string[] = [];
+        for (const result of results.slice(0, 5)) {
+          const url = String(result?.url ?? "");
+          const title = String(result?.title ?? "").trim() || url;
+          if (url) lines.push(`- [${title}](${url})`);
         }
         if (lines.length > 0) blocks.push(lines.join("\n"));
         break;

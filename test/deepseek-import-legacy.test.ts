@@ -88,7 +88,7 @@ describe("老版本 conversations.json 导入", () => {
     expect(result.imported).toHaveLength(1);
   });
 
-  test("重新生成的分支：取最后一个子节点", () => {
+  test("重新生成的分支：深度相同时取最新插入", () => {
     const conversation = makeConversation({
       mapping: {
         root: { id: "root", parent: null, children: ["1"], message: null },
@@ -126,6 +126,73 @@ describe("老版本 conversations.json 导入", () => {
     const reply = result.imported[0].session.messages[1].content;
     expect(reply).toContain("新回答");
     expect(reply).not.toContain("旧回答");
+  });
+
+  test("多分支：选通往最长对话的分支，而不是最后插入的死胡同", () => {
+    const conversation = makeConversation({
+      mapping: {
+        root: { id: "root", parent: null, children: ["1"], message: null },
+        "1": {
+          id: "1",
+          parent: "root",
+          children: ["2"],
+          message: {
+            inserted_at: "2025-10-15T18:16:20.95+08:00",
+            fragments: [{ type: "REQUEST", content: "问题" }],
+          },
+        },
+        // 长链回复：更早，但后面用户继续追问
+        "2": {
+          id: "2",
+          parent: "1",
+          children: ["4"],
+          message: {
+            inserted_at: "2025-10-15T18:16:20.96+08:00",
+            fragments: [{ type: "RESPONSE", content: "长链回复" }],
+          },
+        },
+        // 死胡同回复：最后插入（用户后来回头重新生成），但没再继续
+        "3": {
+          id: "3",
+          parent: "1",
+          children: [],
+          message: {
+            inserted_at: "2025-10-15T20:00:00.00+08:00",
+            fragments: [{ type: "RESPONSE", content: "死胡同回复" }],
+          },
+        },
+        "4": {
+          id: "4",
+          parent: "2",
+          children: ["5"],
+          message: {
+            inserted_at: "2025-10-15T18:20:00.00+08:00",
+            fragments: [{ type: "REQUEST", content: "追问" }],
+          },
+        },
+        "5": {
+          id: "5",
+          parent: "4",
+          children: [],
+          message: {
+            inserted_at: "2025-10-15T18:20:01.00+08:00",
+            fragments: [{ type: "RESPONSE", content: "追问的回复" }],
+          },
+        },
+      },
+    });
+
+    const result = parseDeepseekExport(bytesOf([conversation]));
+    const msgs = result.imported[0].session.messages;
+    expect(msgs.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(msgs[1].content).toContain("长链回复");
+    expect(msgs[1].content).not.toContain("死胡同回复");
+    expect(msgs[3].content).toContain("追问的回复");
   });
 
   test("附件挂在 message.files 上：变成附件清单", () => {
@@ -327,6 +394,47 @@ describe("老版本 conversations.json 导入", () => {
       result.imported[0].session.messages.map((m) => m.role),
     ).toEqual(["user", "assistant"]);
     expect(result.imported[0].session.messages[1].content).toContain("回答");
+  });
+
+  test("SEARCH 片段（老版联网搜索）转成链接行", () => {
+    const conversation = makeConversation({
+      mapping: {
+        root: { id: "root", parent: null, children: ["1"], message: null },
+        "1": {
+          id: "1",
+          parent: "root",
+          children: ["2"],
+          message: {
+            inserted_at: "2025-10-15T18:16:20.95+08:00",
+            fragments: [{ type: "REQUEST", content: "查一下" }],
+          },
+        },
+        "2": {
+          id: "2",
+          parent: "1",
+          children: [],
+          message: {
+            inserted_at: "2025-10-15T18:16:20.96+08:00",
+            fragments: [
+              {
+                type: "SEARCH",
+                results: [
+                  { url: "https://example.com/a", title: "结果A" },
+                  { url: "https://example.com/b", title: "结果B" },
+                ],
+              },
+              { type: "RESPONSE", content: "答案" },
+            ],
+          },
+        },
+      },
+    });
+
+    const result = parseDeepseekExport(bytesOf([conversation]));
+    const reply = result.imported[0].session.messages[1].content;
+    expect(reply).toContain("答案");
+    expect(reply).toContain("[结果A](https://example.com/a)");
+    expect(reply).toContain("[结果B](https://example.com/b)");
   });
 });
 
