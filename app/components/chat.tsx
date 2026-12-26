@@ -3731,7 +3731,9 @@ function _Chat() {
                               fontSize={fontSize}
                               fontFamily={fontFamily}
                               parentRef={scrollRef}
-                              defaultShow={i >= messages.length - 6}
+                              // 只让「末尾一页」立即渲染：滚到最新时这一页直接可见、
+                              // 不会被懒渲染撑高带得跳一下；更早的消息等滚进视口再渲染
+                              defaultShow={i >= messages.length - chatPageSize}
                             />
                             {messageImages.length == 1 && (
                               <img

@@ -6,6 +6,7 @@ import {
   type ChatSession,
 } from "../store/chat";
 import { createEmptyMask } from "../store/mask";
+import { estimateTokenLength } from "../utils/token";
 
 /**
  * 从 DeepSeek 官网导出的会话压缩包（`deepseek_data-*.zip`）导入到本地会话。
@@ -583,6 +584,9 @@ export function toChatSession(
         content,
         date: formatDate(replyTime),
         model: "deepseek-chat",
+        // DeepSeek 导出里不带服务端 token 用量，用本地估算补一个 totalTokens，
+        // 否则导入的对话在消息上不显示 token，累加出来的「用量」会异常低
+        usage: { totalTokens: Math.round(estimateTokenLength(content)) },
       }),
     );
   }
@@ -601,7 +605,12 @@ export function toChatSession(
     memoryPrompt: "",
     messages,
     stat: {
-      tokenCount: 0,
+      tokenCount: Math.round(
+        messages.reduce(
+          (sum, m) => sum + estimateTokenLength(m.content as string),
+          0,
+        ),
+      ),
       wordCount: 0,
       charCount: messages.reduce((sum, m) => sum + m.content.length, 0),
     },

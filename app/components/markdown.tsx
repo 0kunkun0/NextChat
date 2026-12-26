@@ -429,6 +429,42 @@ export function Markdown(
   } & React.DOMAttributes<HTMLDivElement>,
 ) {
   const mdRef = useRef<HTMLDivElement>(null);
+  /**
+   * 懒渲染：defaultShow=false 的消息先不解析 markdown，等它滚进视口再渲染。
+   *
+   * 否则消息窗口里每一条消息都同步 ReactMarkdown（长文档 / 大代码块尤其贵），
+   * 向上补页、滚到最新时既卡（白屏）又吃内存（部分设备 OOM）。
+   * 流式中的消息和 loading 占位必须立即渲染，不能懒。
+   */
+  const [show, setShow] = useState(
+    props.defaultShow !== false || !!props.streaming || !!props.loading,
+  );
+  /**
+   * defaultShow 从 false 变 true（窗口移动把消息挪进「末尾一页」）时也要立即
+   * 渲染：组件复用时 show 还停在 false，只靠 useState 会等滚动才补渲染。
+   */
+  const effectiveShow =
+    show || props.defaultShow !== false || !!props.streaming || !!props.loading;
+
+  useEffect(() => {
+    if (effectiveShow || typeof IntersectionObserver === "undefined") return;
+    const el = mdRef.current;
+    if (!el) return;
+
+    const root = props.parentRef?.current ?? null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShow(true);
+          observer.disconnect();
+        }
+      },
+      // 提前一屏预渲染：等真正滚到可视区才渲染，会在眼前突然撑高、跳一下
+      { root, rootMargin: "800px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [effectiveShow, props.parentRef]);
 
   return (
     <div
@@ -436,6 +472,8 @@ export function Markdown(
       style={{
         fontSize: `${props.fontSize ?? 14}px`,
         fontFamily: props.fontFamily || "inherit",
+        // 没渲染时给一个最小高度占位，避免整条消息塌成一条线、滚动锚点算错
+        minHeight: effectiveShow ? undefined : "1.5em",
       }}
       ref={mdRef}
       onContextMenu={props.onContextMenu}
@@ -443,9 +481,9 @@ export function Markdown(
     >
       {props.loading ? (
         <LoadingIcon />
-      ) : (
+      ) : effectiveShow ? (
         <MarkdownContent content={props.content} streaming={props.streaming} />
-      )}
+      ) : null}
     </div>
   );
 }

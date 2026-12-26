@@ -406,4 +406,11 @@ describe("toChatSession 的映射规则", () => {
       "conversation has no messages",
     );
   });
+
+  test("导入的 assistant 消息带估算的 token 用量", () => {
+    const session = toChatSession(conversation(), "标题");
+    const assistant = session.messages.find((m) => m.role === "assistant");
+    // 导出里没有服务端 token，用本地估算补一个，否则消息上不显示用量
+    expect(assistant?.usage?.totalTokens).toBeGreaterThan(0);
+  });
 });
