@@ -95,7 +95,7 @@ test/                    Jest 测试（127 套 / 837 条）
 - **模型**：只保留 `deepseek-flash`（`deepseek-v4-pro` 太贵且默认思考，已移除）；旧模型名（`deepseek-chat`/`reasoner`/`v4-pro`）统一映射到 flash。
 - **思考模式**：请求里显式 `thinking: { type: "disabled" }`（上游默认是开的），beta 前缀补全路径不带，避免未知参数。
 - **最大输出**：Chat Completions 用 `max_tokens`（不是 Responses API 的 `max_output_tokens`），设置里填多少传多少，超过 393216 自动截断；不填则不传（非思考模式上游默认 8K）。
-- **继续生成**：走 DeepSeek beta 前缀补全；**失败会自动降级**为普通续写（取已写内容末尾 4000 字作为提示，结果仍拼回原文）。
+- **继续生成**：走 DeepSeek beta 前缀补全；**失败会自动降级**为普通续写（取已写内容末尾 4000 字作为提示，结果仍拼回原文）。续写时会把内容**同步回候选快照**（`variants[variantIndex]`），否则带候选的消息续写后再「重新生成」会用旧快照把续写内容顶掉（内容丢失）；`addMessageVariant` 也加了兜底——追加候选前先把当前正文写回当前候选。
 - **`latest_reminder`（用户元信息）**：对话设置里可开启。开启后每条 user 消息前插一条 `{"role":"latest_reminder","content":"<date>,<weekday>,<location>,Web,<language>"}`（DeepSeek 特有角色，Chat Completions 支持）。格式：
   - 年/月/日在设置里填（月/日填 0 或非法日期自动回退到当天，本地时区）；**星期几由算法从日期算出**，不让人填，避免「2026-02-30,星期五」这种自相矛盾的内容；
   - 语言可选 `中文` / `English`（同时决定星期几的写法和结尾字段）；platform 固定 `Web`；location 用户填，可为空、可含逗号；

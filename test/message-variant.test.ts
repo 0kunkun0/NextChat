@@ -80,6 +80,27 @@ describe("message variants", () => {
     expect(message.content).toBe("edited a");
   });
 
+  test("regenerating after a prefix-completion keeps the completed content", () => {
+    // 消息已有候选，且当前内容被「继续生成」（前缀补全）补全过：
+    // 补全只更新了正文、没同步快照（历史 bug 的现场），快照落后于正文。
+    const message = withVariants(["a", "b"]);
+    switchMessageVariant(message, 1);
+    message.content = "b + completed";
+
+    // 重新生成会调用 addMessageVariant：应先把补全后的正文写回当前候选，
+    // 否则旧的 "b" 会把补全内容顶掉。
+    addMessageVariant(
+      message,
+      snapshotMessage(createMessage({ role: "assistant", content: "new" })),
+    );
+
+    // 切回补全过的候选，内容仍在
+    switchMessageVariant(message, 1);
+    expect(message.content).toBe("b + completed");
+    expect(message.variants?.at(0)?.content).toBe("a");
+    expect(message.variants?.at(2)?.content).toBe("new");
+  });
+
   test("adding a candidate keeps the previous reply and activates the new one", () => {
     const message = makeSingleReply("old reply");
     const index = addMessageVariant(

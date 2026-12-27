@@ -256,6 +256,12 @@ export function addMessageVariant(
     ? message.variants.slice()
     : [snapshotMessage(message)];
 
+  // 先把当前内容写回当前候选：防止「内容已改但快照没同步」（比如前缀补全）
+  // 导致的续写内容丢失。正常情况下这是 no-op，只在快照落后时兜底。
+  if (message.variants?.length) {
+    variants[getMessageVariantIndex(message)] = snapshotMessage(message);
+  }
+
   variants.push(variant);
   message.variants = variants;
   message.variantIndex = variants.length - 1;
@@ -1218,6 +1224,16 @@ export const useChatStore = createPersistStore(
             message.model = botMessage.model;
             message.isError = botMessage.isError;
             message.usage = botMessage.usage;
+
+            // 同步候选快照：续写出来的内容必须写回 variants[当前下标]，
+            // 否则之后再「重新生成」会用旧快照把续写内容顶掉（内容丢失）。
+            const variant = message.variants?.[getMessageVariantIndex(message)];
+            if (variant) {
+              variant.content = prefix + botMessage.content;
+              variant.model = botMessage.model;
+              variant.isError = botMessage.isError;
+              variant.usage = botMessage.usage;
+            }
 
             session.messages = session.messages.concat();
           });
