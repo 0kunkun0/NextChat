@@ -232,6 +232,19 @@ function getOrCreateMeasureDom(id: string, init?: (dom: HTMLElement) => void) {
   return dom!;
 }
 
+/**
+ * 测量输入框行数时最多复制多少字符到隐藏测量节点。
+ *
+ * 输入框最多只长到 MAX_INPUT_ROWS（6 行），超过就在框内滚动；
+ * 所以超长文本完全没必要整段塞进隐藏 div 里重新排版 ——
+ * 那样每次按键（leading: true 的 100ms 去抖）都会复制整段几十 KB 文本、
+ * 触发一次全量布局，低配机在长文本中间输入时会直接 OOM。
+ * 取末尾 1000 字符足以判断是否已超过 6 行，而且**在长文本中间输入时
+ * 末尾并不变化**，可以完全跳过 innerText 写入与重排。
+ */
+const MAX_MEASURE_CHARS = 1000;
+const measureCache = new WeakMap<HTMLElement, string>();
+
 export function autoGrowTextArea(dom: HTMLTextAreaElement) {
   const measureDom = getOrCreateMeasureDom("__measure");
   const singleLineDom = getOrCreateMeasureDom("__single_measure", (dom) => {
@@ -239,11 +252,20 @@ export function autoGrowTextArea(dom: HTMLTextAreaElement) {
   });
 
   const width = getDomContentWidth(dom);
-  measureDom.style.width = width + "px";
-  measureDom.innerText = dom.value !== "" ? dom.value : "1";
-  measureDom.style.fontSize = dom.style.fontSize;
-  measureDom.style.fontFamily = dom.style.fontFamily;
-  const endWithEmptyLine = dom.value.endsWith("\n");
+  const value = dom.value;
+  const sample =
+    value.length > MAX_MEASURE_CHARS
+      ? value.slice(-MAX_MEASURE_CHARS)
+      : value || "1";
+  const cacheKey = `${width}|${dom.style.fontSize}|${dom.style.fontFamily}|${sample}`;
+  if (measureCache.get(measureDom) !== cacheKey) {
+    measureDom.style.width = width + "px";
+    measureDom.style.fontSize = dom.style.fontSize;
+    measureDom.style.fontFamily = dom.style.fontFamily;
+    measureDom.innerText = sample;
+    measureCache.set(measureDom, cacheKey);
+  }
+  const endWithEmptyLine = value.endsWith("\n");
   const height = parseFloat(window.getComputedStyle(measureDom).height);
   const singleLineHeight = parseFloat(
     window.getComputedStyle(singleLineDom).height,

@@ -12,8 +12,9 @@ import {
   useEffect,
   useMemo,
 } from "react";
-import { copyToClipboard, useWindowSize } from "../utils";
+import { copyToClipboard } from "../utils";
 import { getMarkdownInput, remarkFixLiteralStrong } from "../utils/markdown";
+import { splitMarkdownChunks } from "../utils/markdown-chunks";
 import { useThrottleMarkdownRender } from "../utils/use-throttle-markdown";
 import {
   canHighlight,
@@ -111,7 +112,6 @@ export function PreCode(props: { children: any }) {
   /** mermaid 默认显示图表，可切回源码（参考 DeepSeek demo 的交互） */
   const [showMermaidDiagram, setShowMermaidDiagram] = useState(true);
   const [htmlCode, setHtmlCode] = useState("");
-  const { height } = useWindowSize();
   const chatStore = useChatStore();
   const session = chatStore.currentSession();
 
@@ -200,7 +200,7 @@ export function PreCode(props: { children: any }) {
             ref={previewRef}
             code={htmlCode}
             autoHeight={!document.fullscreenElement}
-            height={!document.fullscreenElement ? 600 : height}
+            height={!document.fullscreenElement ? 600 : window.innerHeight}
           />
         </FullScreen>
       )}
@@ -256,12 +256,24 @@ function CustomCode(props: {
     };
   }, [lang, lowMemory]);
 
-  const html = useMemo(
-    () => (lowMemory ? escapeHtml(raw) : highlightCode(raw, lang)),
+  const html = useMemo(() => {
+    if (lowMemory) return escapeHtml(raw);
+    /**
+     * 超长代码块只高亮前一段（按行尾截断，保证 hljs 的 span 闭合），
+     * 后面按纯文本拼接。内容一字不少，但避免了单个几万行的代码块生成
+     * 上万个 <span> 把低配浏览器撑到 OOM。
+     */
+    const highlightLimit = 12000;
+    if (raw.length <= highlightLimit) return highlightCode(raw, lang);
+    const cut = raw.indexOf("\n", highlightLimit);
+    const headEnd = cut > 0 ? cut : highlightLimit;
+    return (
+      highlightCode(raw.slice(0, headEnd), lang) +
+      escapeHtml(raw.slice(headEnd))
+    );
     // version 变化代表语言包刚加载完，需要重新高亮
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [raw, lang, lowMemory, version],
-  );
+  }, [raw, lang, lowMemory, version]);
 
   const ref = useRef<HTMLPreElement>(null);
   const [collapsed, setCollapsed] = useState(true);
@@ -370,29 +382,11 @@ const markdownComponents = {
   a: MarkdownAnchor,
 };
 
-function _MarkDownContent(props: { content: string; streaming?: boolean }) {
-  /**
-   * 流式时按「上次渲染耗时」节流：每个 token 都整段重新解析会把低端机主线程堵死，
-   * 表现就是“越写越卡”。`streaming` 变 false 后立刻用完整内容渲染，不会丢内容。
-   */
-  const lowMemoryForThrottle = useLowMemoryStore((state) => state.enabled);
-  /**
-   * 低占用模式：把渲染间隔拉得更长（约 1s 一次），进一步压低内存波动。
-   * 低配设备上这一步很关键 —— 每个 token 都整段重新解析，Safari 会
-   * 因为内存压力直接重载页面（“因为出现问题，此网站已重新载入”）。
-   */
-  const throttled = useThrottleMarkdownRender(
-    props.content,
-    props.streaming === true,
-    lowMemoryForThrottle ? { maxWait: 1200, rate: 4 } : undefined,
-  );
+/** 真正解析一段 Markdown（短文本 / 单个分块） */
+function RichMarkdown(props: { content: string }) {
   const escapedContent = useMemo(() => {
-    return getMarkdownInput(throttled);
-  }, [throttled]);
-
-  // 低占用模式：代码高亮会给每个代码块生成大量 span，
-  // 长对话里是内存和渲染时间的大头，这里直接跳过
-  const lowMemory = useLowMemoryStore((state) => state.enabled);
+    return getMarkdownInput(props.content);
+  }, [props.content]);
 
   return (
     <ReactMarkdown
@@ -411,6 +405,106 @@ function _MarkDownContent(props: { content: string; streaming?: boolean }) {
     >
       {escapedContent}
     </ReactMarkdown>
+  );
+}
+
+/**
+ * 单个长文本分块：滚进视口附近才解析，其余时间只保留一个按行数估算的占位高度。
+ * 占位高度能避免整条消息塌成一条线、把滚动锚点算错。
+ */
+const LazyMarkdownChunk = React.memo(function LazyMarkdownChunk(props: {
+  content: string;
+  lineCount: number;
+  immediate?: boolean;
+  streaming?: boolean;
+  parentRef?: RefObject<HTMLDivElement>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState(!!props.immediate || !!props.streaming);
+
+  useEffect(() => {
+    if (show || typeof IntersectionObserver === "undefined") return;
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShow(true);
+          observer.disconnect();
+        }
+      },
+      { root: props.parentRef?.current ?? null, rootMargin: "600px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [show, props.parentRef]);
+
+  return (
+    <div
+      ref={ref}
+      className="markdown-chunk"
+      style={
+        show
+          ? undefined
+          : {
+              minHeight: `${Math.min(
+                600,
+                Math.max(24, props.lineCount * 21),
+              )}px`,
+            }
+      }
+    >
+      {show ? <RichMarkdown content={props.content} /> : null}
+    </div>
+  );
+});
+
+function _MarkDownContent(props: {
+  content: string;
+  streaming?: boolean;
+  parentRef?: RefObject<HTMLDivElement>;
+}) {
+  /**
+   * 流式时按「上次渲染耗时」节流：每个 token 都整段重新解析会把低端机主线程堵死，
+   * 表现就是“越写越卡”。`streaming` 变 false 后立刻用完整内容渲染，不会丢内容。
+   * 低占用模式把间隔拉得更长（约 1s 一次），进一步压低内存波动。
+   */
+  const lowMemory = useLowMemoryStore((state) => state.enabled);
+  const throttled = useThrottleMarkdownRender(
+    props.content,
+    props.streaming === true,
+    lowMemory ? { maxWait: 1200, rate: 4 } : undefined,
+  );
+
+  /**
+   * 单条超长回复分块懒解析：
+   * 即使开了窗口化 + 低占用模式，一条几万字 / 几十个代码块的回复仍会在
+   * 一次 ReactMarkdown 里生成数万个 AST / DOM 节点而把浏览器撑到 OOM。
+   * 分块后同一时刻只解析视口附近的 1~2 块，内容完整不截断。
+   */
+  const chunkLimit = lowMemory ? 6000 : 16000;
+  const chunks = useMemo(
+    () => splitMarkdownChunks(throttled, chunkLimit),
+    [throttled, chunkLimit],
+  );
+
+  if (chunks.length <= 1) {
+    return <RichMarkdown content={throttled} />;
+  }
+
+  return (
+    <>
+      {chunks.map((chunk, index) => (
+        <LazyMarkdownChunk
+          key={index}
+          content={chunk}
+          lineCount={chunk.split("\n").length}
+          immediate={index === 0}
+          streaming={props.streaming}
+          parentRef={props.parentRef}
+        />
+      ))}
+    </>
   );
 }
 
@@ -482,7 +576,11 @@ export function Markdown(
       {props.loading ? (
         <LoadingIcon />
       ) : effectiveShow ? (
-        <MarkdownContent content={props.content} streaming={props.streaming} />
+        <MarkdownContent
+          content={props.content}
+          streaming={props.streaming}
+          parentRef={props.parentRef}
+        />
       ) : null}
     </div>
   );

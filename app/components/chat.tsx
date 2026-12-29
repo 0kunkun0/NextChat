@@ -930,77 +930,15 @@ function useScrollToBottom(
 }
 
 /**
- * iOS 15 及更早的 Safari 不认 `overscroll-behavior`：
- * 消息列表滚到顶/底之后继续拖动，整个页面会跟着“回弹”。
+ * iOS 15 的 overscroll 处理已改由 CSS（`@supports not (overscroll-behavior: none)`）
+ * 把 html/body 固定住：文档本身不会橡皮筋位移，而 .chat-body 仍保留原生
+ * -webkit-overflow-scrolling: touch 的弹性回弹。
  *
- * 支持该属性的浏览器交给 CSS 处理；不支持的才挂这个兜底：
- * 到达边缘时拦掉 touchmove，让列表停在原地。
+ * 以前这里在 touchmove 里对边缘手势直接 preventDefault()，虽然挡住了整页跟着动，
+ * 但连列表自己的回弹一起掐死 —— iOS 15 上「滑到底继续往下滑不动、不会回弹」
+ * 就是这么来的（iOS 16+ 的 overscroll-behavior: contain 只阻断向父级链式传递，
+ * 不阻断元素自身的弹性回弹，所以只有 iOS 15 报告最多）。
  */
-function usePreventOverscroll(ref: RefObject<HTMLDivElement>) {
-  useEffect(() => {
-    const dom = ref.current;
-    if (!dom) return;
-
-    if (
-      typeof CSS !== "undefined" &&
-      typeof CSS.supports === "function" &&
-      CSS.supports("overscroll-behavior", "none")
-    ) {
-      return;
-    }
-
-    let startY = 0;
-    /** 手指从一个可横向滚动的容器里开始：那种手势交给它自己处理 */
-    let insideScrollable = false;
-
-    const isInsideScrollable = (target: EventTarget | null) => {
-      let el = target as HTMLElement | null;
-      while (el && el !== dom && el instanceof HTMLElement) {
-        const style = getComputedStyle(el);
-        const scrollableX =
-          (style.overflowX === "auto" || style.overflowX === "scroll") &&
-          el.scrollWidth > el.clientWidth + 1;
-        const scrollableY =
-          (style.overflowY === "auto" || style.overflowY === "scroll") &&
-          el.scrollHeight > el.clientHeight + 1;
-
-        // 横向列表（代码块 / 表格 / 图片条）要优先响应横滑，
-        // 否则生成过程中（列表停在底部）这些容器会完全滑不动
-        if (scrollableX || scrollableY) return true;
-        el = el.parentElement;
-      }
-      return false;
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      startY = e.touches[0]?.clientY ?? 0;
-      insideScrollable = isInsideScrollable(e.target);
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      // 手势起点在内层可滚动容器里：让它自己滚，别拦住
-      if (insideScrollable) return;
-
-      const y = e.touches[0]?.clientY ?? 0;
-      const delta = y - startY;
-      const atTop = dom.scrollTop <= 0;
-      const atBottom = dom.scrollTop + dom.clientHeight >= dom.scrollHeight - 1;
-
-      // 手指往下拉（delta > 0）且已经在顶部 / 手指往上推且已经在底部
-      if ((atTop && delta > 0) || (atBottom && delta < 0)) {
-        e.preventDefault();
-      }
-    };
-
-    dom.addEventListener("touchstart", onTouchStart, { passive: true });
-    dom.addEventListener("touchmove", onTouchMove, { passive: false });
-
-    return () => {
-      dom.removeEventListener("touchstart", onTouchStart);
-      dom.removeEventListener("touchmove", onTouchMove);
-    };
-  }, [ref]);
-}
 
 export function ChatActions(props: {
   uploadImage: () => void;
@@ -1671,8 +1609,6 @@ function _Chat() {
     session.messages,
     pinStreamingTop,
   );
-  // 老版本 iOS 上阻止列表滚到边缘后整页回弹
-  usePreventOverscroll(scrollRef);
 
   /**
    * 进入会话时滚到底部。
@@ -1845,6 +1781,30 @@ function _Chat() {
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(measure, [userInput]);
+
+  /**
+   * 发送预览气泡的内容：去抖 + 限长。
+   *
+   * 以前直接把整个 userInput 当作预览消息塞进 renderMessages，长文本里
+   * 每敲一个字都要把几十 KB 重新跑一遍 ReactMarkdown + KaTeX + 代码高亮，
+   * 低配机在中间插入文字时会被连续的全量解析拖到 OOM。
+   * 预览只是视觉反馈，滞后 300ms、超长只预览前一段即可；真正发送的内容不变。
+   */
+  const PREVIEW_BUBBLE_LIMIT = 4000;
+  const [previewInput, setPreviewInput] = useState("");
+  const updatePreviewInput = useDebouncedCallback(
+    (text: string) => setPreviewInput(text),
+    300,
+    { leading: true, trailing: true },
+  );
+  useEffect(() => {
+    if (!config.sendPreviewBubble) return;
+    if (userInput.length === 0) {
+      setPreviewInput("");
+      return;
+    }
+    updatePreviewInput(userInput);
+  }, [userInput, config.sendPreviewBubble, updatePreviewInput]);
 
   // chat commands shortcuts
   const chatCommands = useChatCommand({
@@ -2511,7 +2471,10 @@ function _Chat() {
               {
                 ...createMessage({
                   role: "user",
-                  content: userInput,
+                  content:
+                    previewInput.length > PREVIEW_BUBBLE_LIMIT
+                      ? `${previewInput.slice(0, PREVIEW_BUBBLE_LIMIT)}\n…`
+                      : previewInput,
                 }),
                 preview: true,
               },
@@ -2523,7 +2486,8 @@ function _Chat() {
     context,
     isLoading,
     session.messages,
-    userInput,
+    userInput.length,
+    previewInput,
   ]);
 
   // 低占用模式：渲染窗口更小（3 * chatPageSize 条），DOM / markdown 内存随之下降
@@ -2575,14 +2539,30 @@ function _Chat() {
 
   // 分页窗口变化时用来“固定”视口：记录一条消息及其位置，渲染完后把滚动条
   // 挪回去，避免往上下补内容时整个画面跳走
-  const scrollAnchorRef = useRef<{
+  type ScrollAnchor = {
     id: string;
     offset: number;
     mode: "top" | "bottom";
     /** 记一下当时的滚动参数：锚点元素找不到时用它兜底 */
     scrollTop: number;
     scrollHeight: number;
-  } | null>(null);
+  };
+  const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
+
+  /**
+   * 补页后持续把视口钉在锚点上的「钉子」。
+   *
+   * messages 的 markdown 是懒渲染的（IntersectionObserver 滚进视口才解析）：
+   * useLayoutEffect 恢复锚点时，刚补进来的那一页还是 1.5em 占位；等几帧后
+   * 它们异步撑高，锚点上方的内容变多，视口就被推到随机位置 —— 这正是
+   * 「懒加载触发时又乱滚动」的回归根因。
+   * 因此锚点恢复后不能立刻撒手，要持续把锚点挪回原位，直到高度稳定或
+   * 用户主动接管滚动。
+   */
+  const pinAnchorRef = useRef<ScrollAnchor | null>(null);
+  const releaseScrollPin = useCallback(() => {
+    pinAnchorRef.current = null;
+  }, []);
 
   /**
    * 正在补历史：一次手势/一次短内容补页只补一页。
@@ -2631,6 +2611,37 @@ function _Chat() {
     };
   };
 
+  const restoreScrollAnchor = useCallback(
+    (anchor: ScrollAnchor, dom: HTMLElement) => {
+      const el = Array.from(
+        dom.querySelectorAll<HTMLElement>("[data-msg-id]"),
+      ).find((node) => node.dataset.msgId === anchor.id);
+
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        const current = anchor.mode === "top" ? rect.top : rect.bottom;
+        // 把锚定的那条消息挪回原来的位置
+        dom.scrollTop += current - anchor.offset;
+        // 标记这次是程序性滚动：它触发的 scroll 事件不要被当成用户操作，
+        // 否则当补进来的内容很矮（scrollTop 仍落在顶部阈值内）时会连环补页，
+        // 滚动位置越跳越乱
+        markProgrammaticScroll(dom.scrollTop);
+      } else {
+        /**
+         * 锚点元素没渲染出来（比如刚补的那页被 markdown 撑高、或元素在窗口外）：
+         * 用「内容高度差」兜底 —— 往上补内容时，把新增的高度加回 scrollTop，
+         * 视觉上就还停在原来那条消息上，不会跳到别处。
+         */
+        const delta = dom.scrollHeight - anchor.scrollHeight;
+        if (delta !== 0) {
+          dom.scrollTop = Math.max(0, anchor.scrollTop + delta);
+          markProgrammaticScroll(dom.scrollTop);
+        }
+      }
+    },
+    [markProgrammaticScroll],
+  );
+
   useLayoutEffect(() => {
     const anchor = scrollAnchorRef.current;
     if (!anchor) return;
@@ -2642,32 +2653,41 @@ function _Chat() {
     const dom = scrollRef.current;
     if (!dom) return;
 
-    const el = Array.from(
-      dom.querySelectorAll<HTMLElement>("[data-msg-id]"),
-    ).find((node) => node.dataset.msgId === anchor.id);
+    pinAnchorRef.current = anchor;
+    restoreScrollAnchor(anchor, dom);
 
-    if (el) {
-      const rect = el.getBoundingClientRect();
-      const current = anchor.mode === "top" ? rect.top : rect.bottom;
-      // 把锚定的那条消息挪回原来的位置
-      dom.scrollTop += current - anchor.offset;
-      // 标记这次是程序性滚动：它触发的 scroll 事件不要被当成用户操作，
-      // 否则当补进来的内容很矮（scrollTop 仍落在顶部阈值内）时会连环补页，
-      // 滚动位置越跳越乱
-      markProgrammaticScroll(dom.scrollTop);
-    } else {
-      /**
-       * 锚点元素没渲染出来（比如刚补的那页被 markdown 撑高、或元素在窗口外）：
-       * 用「内容高度差」兜底 —— 往上补内容时，把新增的高度加回 scrollTop，
-       * 视觉上就还停在原来那条消息上，不会跳到别处。
-       */
-      const delta = dom.scrollHeight - anchor.scrollHeight;
-      if (delta !== 0) {
-        dom.scrollTop = Math.max(0, anchor.scrollTop + delta);
-        markProgrammaticScroll(dom.scrollTop);
-      }
+    // 懒渲染的 markdown 会在接下来几帧异步撑高：观察所有消息节点，
+    // 每次高度变化都把锚点重新挪回原位，直到高度稳定或用户接管滚动
+    if (typeof ResizeObserver === "undefined") {
+      pinAnchorRef.current = null;
+      return;
     }
-  }, [msgRenderIndex, markProgrammaticScroll]);
+
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRelease = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      // 高度停止变化 2s 后撤掉钉子（留足低配机上懒渲染的时间）
+      idleTimer = setTimeout(() => {
+        if (pinAnchorRef.current === anchor) pinAnchorRef.current = null;
+        observer.disconnect();
+      }, 2000);
+    };
+
+    const observer = new ResizeObserver(() => {
+      if (pinAnchorRef.current !== anchor) return;
+      restoreScrollAnchor(anchor, dom);
+      scheduleRelease();
+    });
+    dom
+      .querySelectorAll<HTMLElement>("[data-msg-id]")
+      .forEach((el) => observer.observe(el));
+    scheduleRelease();
+
+    return () => {
+      observer.disconnect();
+      if (idleTimer) clearTimeout(idleTimer);
+    };
+  }, [msgRenderIndex, restoreScrollAnchor]);
 
   // 装不满一屏时主动往前补历史：这种内容高度下滚动条没有可滚动空间，
   // scroll 事件不会触发，“滚到顶部加载更多”永远等不到
@@ -2781,6 +2801,12 @@ function _Chat() {
   const onChatBodyScroll = (e: HTMLElement) => {
     // 我们自己滚动产生的 scroll 事件：只更新记录，不当成用户操作
     if (consumeProgrammaticScroll(e.scrollTop)) {
+      lastScrollTopRef.current = e.scrollTop;
+      return;
+    }
+    // 补页锚点钉住期间：resize 引起的程序性滚动尚未收敛，
+    // 不把这段 scroll 当成用户操作，也不触发连锁补页（用户手势会先撤掉钉子）
+    if (pinAnchorRef.current) {
       lastScrollTopRef.current = e.scrollTop;
       return;
     }
@@ -3385,8 +3411,13 @@ function _Chat() {
               className={styles["chat-body"]}
               ref={scrollRef}
               onScroll={(e) => onChatBodyScroll(e.currentTarget)}
-              onMouseDown={() => inputRef.current?.blur()}
+              onMouseDown={() => {
+                inputRef.current?.blur();
+                releaseScrollPin();
+              }}
+              onWheel={releaseScrollPin}
               onTouchStart={() => {
+                releaseScrollPin();
                 // 只收起输入框；不要把 autoScroll 关掉——
                 // 点“重新生成”之类的按钮也会触发 touchstart，
                 // 一关掉就不会再跟随新的底部了（滚动方向交给 onScroll 判断）

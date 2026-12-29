@@ -53,7 +53,13 @@ function MessageEditDialog(props: DialogProps) {
   const isAssistant = message.role === "assistant";
   const isUser = message.role === "user";
 
-  const [text, setText] = useState(props.initial.text);
+  /**
+   * 正文用非受控 textarea（defaultValue + 提交时读 ref）：
+   * 受控 value 会在每次按键时把整段文本写回 DOM，长文本中间输入时
+   * 既会触发全量重排（低配机 OOM），也会让 iOS 15 WKWebView 的私有
+   * range 指针失效（和主输入框同样的问题）。
+   */
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [attachments, setAttachments] = useState<ChatAttachment[]>(
     props.initial.attachments,
   );
@@ -132,7 +138,7 @@ function MessageEditDialog(props: DialogProps) {
             text={Locale.Chat.MessageEdit.Confirm}
             onClick={() =>
               props.onConfirm({
-                text,
+                text: textRef.current?.value ?? props.initial.text,
                 attachments,
                 isComplete: isAssistant ? isComplete : undefined,
               })
@@ -148,11 +154,11 @@ function MessageEditDialog(props: DialogProps) {
           }}
         >
           <textarea
+            ref={textRef}
             className="message-edit-text"
-            value={text}
+            defaultValue={props.initial.text}
             rows={6}
             placeholder={Locale.Chat.MessageEdit.TextPlaceholder}
-            onChange={(e) => setText(e.currentTarget.value)}
           />
 
           {isAssistant && (

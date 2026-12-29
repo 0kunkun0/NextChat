@@ -174,6 +174,35 @@ body {
   }
 }
 
+/**
+ * iOS 15 及更早不支持 overscroll-behavior：文档层会跟着内部滚动做橡皮筋位移。
+ *
+ * 以前用 touchmove + preventDefault() 在边缘硬拦，虽然挡住了整页位移，
+ * 却把 .chat-body 自己的原生弹性回弹也一起掐死 —— 表现就是「滑到底继续
+ * 往下滑会卡住、不回弹」，而 iOS 16+ 因为有 overscroll-behavior: contain
+ * 只阻断向父级的链式传递、保留元素自身回弹，所以只有 iOS 15 报告最多。
+ *
+ * 改为直接把根文档固定住：文档本身无法滚动/位移，内部 .chat-body 仍保留
+ * -webkit-overflow-scrolling: touch 的原生回弹，行为与 iOS 16+ 一致。
+ */
+@supports not (overscroll-behavior: none) {
+  html {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+}
+
 ::-webkit-scrollbar {
   --bar-width: 10px;
   width: var(--bar-width);
