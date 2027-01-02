@@ -4,6 +4,7 @@ import { indexedDBStorage } from "./indexedDB-storage";
 import { StoreKey } from "../constant";
 import {
   createSessionJsonCache,
+  SESSION_CACHE_MAX_CHARS,
   serializeWithSessionCache,
 } from "./serialize-sessions";
 
@@ -41,6 +42,33 @@ const CHAT_WRITE_DELAY = 150;
  * 「小 store」：配置、同步配置、提示词、面具这些只有几 KB，
  * 没必要等合并窗口 —— 用户点一下开关就应该落盘（否则切走应用就丢了）。
  */
+/**
+ * 流式生成期间聊天 store 的落盘间隔。
+ *
+ * 低占用模式（iOS 15 上 JS 堆预算只有 ~200MB）下，原来每个 100ms 的流式
+ * flush 都立即把整个聊天 store 重新序列化 + 写 IndexedDB，一秒钟十几 MB
+ * 的字符串分配，GC 跟不上直接 OOM；而静态查看老对话完全不触发这条路径，
+ * 这正是「新对话生成长对话会 OOM、老对话再长也不 OOM」的根因。
+ *
+ * 生成期间合并到 1.5s 一次；生成结束 / 出错 / 页面隐藏时立刻 flush，
+ * 既不丢内容，又把序列化频率压低约 15 倍。
+ */
+const STREAMING_CHAT_WRITE_DELAY = 1500;
+/** 低占用模式下会话 JSON 缓存上限（正常模式沿用 8MB） */
+const LOW_MEMORY_SESSION_CACHE_MAX_CHARS = 2 * 1024 * 1024;
+let streamingDepth = 0;
+
+export function beginStreamingPersistence() {
+  streamingDepth += 1;
+}
+
+export function endStreamingPersistence() {
+  streamingDepth = Math.max(0, streamingDepth - 1);
+  if (streamingDepth === 0) {
+    persistStorage.flushNamed(StoreKey.Chat);
+  }
+}
+
 const SMALL_STORES = new Set([
   "app-config",
   "sync",
@@ -104,6 +132,19 @@ class ObjectPersistStorage<S = any> implements PersistStorage<S> {
     this.pending.set(name, entry);
 
     /**
+     * 流式生成中的聊天 store：即使是低占用模式也按 1.5s 合并，
+     * 避免每 100ms 全量序列化把 200MB 堆预算撑爆。
+     */
+    const isStreamingChat = streamingDepth > 0 && name === StoreKey.Chat;
+    if (isStreamingChat) {
+      entry.timer = setTimeout(
+        () => this.flush(name),
+        STREAMING_CHAT_WRITE_DELAY,
+      );
+      return;
+    }
+
+    /**
      * 低占用模式：同一个 tick 内的多次 set 合并成一次写，然后**立即**落盘。
      * 不用 setTimeout(0)：后台标签页里定时器会被节流到 1s 以上，
      * 而那正是最容易被系统杀掉的时刻。
@@ -138,6 +179,11 @@ class ObjectPersistStorage<S = any> implements PersistStorage<S> {
     }
   }
 
+  /** 只 flush 指定 store（流式生成结束时立即落盘聊天数据） */
+  flushNamed(name: string): void {
+    this.flush(name);
+  }
+
   private cancel(name: string) {
     const entry = this.pending.get(name);
     if (!entry) return;
@@ -159,9 +205,12 @@ class ObjectPersistStorage<S = any> implements PersistStorage<S> {
        * 序列化，不必每次把整个 store（所有会话）重算一遍。
        * 其它 store 体积小，直接 stringify。
        */
+      const cacheLimit = indexedDBStorage.isImmediateWrite()
+        ? LOW_MEMORY_SESSION_CACHE_MAX_CHARS
+        : SESSION_CACHE_MAX_CHARS;
       raw =
         (name === StoreKey.Chat
-          ? serializeWithSessionCache(entry.value, chatJsonCache)
+          ? serializeWithSessionCache(entry.value, chatJsonCache, cacheLimit)
           : null) ?? JSON.stringify(entry.value);
     } catch (e) {
       console.error("[Storage] failed to serialize", name, e);

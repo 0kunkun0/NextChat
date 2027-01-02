@@ -39,6 +39,7 @@ import { useNavigate } from "react-router-dom";
 
 import chatStyle from "./chat.module.scss";
 import { memo, useCallback, useRef, useState } from "react";
+import { useDebouncedCallback } from "use-debounce";
 import { copyToClipboard, downloadAs, readFromFile } from "../utils";
 import { AttachmentChips, rebuildContent } from "./attachments";
 import type { ChatAttachment } from "../store/chat";
@@ -397,6 +398,25 @@ const ContextPromptItem = memo(function ContextPromptItem(props: {
   onRemove: (index: number) => void;
 }) {
   const [focusingInput, setFocusingInput] = useState(false);
+  const initialText = getMessageTextContent(props.prompt);
+
+  /**
+   * 预设提示词用非受控 textarea + 150ms 去抖写回 store：
+   *
+   * 以前每次按键都受控写回 DOM value、并同步触发 mask-store 两次 set
+   * （每次 set 都会立刻全量序列化所有预设对话写 IndexedDB），预设提示词
+   * 稍长就会卡死并在低配机上 OOM。现在只在停顿或失焦时提交一次。
+   */
+  const commitText = useDebouncedCallback(
+    (value: string) => {
+      props.onUpdate(props.index, {
+        ...props.prompt,
+        content: value as any,
+      });
+    },
+    150,
+    { leading: false, trailing: true },
+  );
 
   return (
     <>
@@ -427,23 +447,27 @@ const ContextPromptItem = memo(function ContextPromptItem(props: {
           </>
         )}
         <Input
-          value={getMessageTextContent(props.prompt)}
+          key={props.prompt.id}
+          defaultValue={initialText}
           type="text"
           className={chatStyle["context-content"]}
           rows={focusingInput ? 5 : 1}
           onFocus={() => setFocusingInput(true)}
-          onBlur={() => {
+          onBlur={(e) => {
             setFocusingInput(false);
+            commitText.cancel();
+            const value = e.currentTarget.value;
+            if (value !== initialText) {
+              props.onUpdate(props.index, {
+                ...props.prompt,
+                content: value as any,
+              });
+            }
             // If the selection is not removed when the user loses focus, some
             // extensions like "Translate" will always display a floating bar
             window?.getSelection()?.removeAllRanges();
           }}
-          onInput={(e) =>
-            props.onUpdate(props.index, {
-              ...props.prompt,
-              content: e.currentTarget.value as any,
-            })
-          }
+          onInput={(e) => commitText(e.currentTarget.value)}
         />
         {!focusingInput && (
           <IconButton

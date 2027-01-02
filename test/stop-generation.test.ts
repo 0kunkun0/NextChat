@@ -58,10 +58,12 @@ describe("stopping a generation", () => {
       .onUserInput("你好")
       .catch(() => {});
 
-    expect(session.messages).toHaveLength(2);
-    expect(session.messages[0].role).toBe("user");
-    expect(session.messages[1].role).toBe("assistant");
-    expect(session.messages[1].streaming).toBe(true);
+    // updateTargetSession 会换掉会话对象引用，从 store 读最新状态
+    const messages = useChatStore.getState().sessions[0].messages;
+    expect(messages).toHaveLength(2);
+    expect(messages[0].role).toBe("user");
+    expect(messages[1].role).toBe("assistant");
+    expect(messages[1].streaming).toBe(true);
   });
 
   test("stopping right after send removes the placeholder and sends nothing", async () => {
@@ -78,15 +80,16 @@ describe("stopping a generation", () => {
       .catch(() => {});
 
     // 模拟用户立刻点了停止（此时请求还没发出去）
-    const placeholder = session.messages[1];
+    const placeholder = useChatStore.getState().sessions[0].messages[1];
     expect(placeholder.streaming).toBe(true);
     ChatControllerPool.stop(session.id, placeholder.id);
 
     await pending;
 
     // 占位被清掉，只剩用户消息；也不会残留取消标记
-    expect(session.messages).toHaveLength(1);
-    expect(session.messages[0].role).toBe("user");
+    const messages = useChatStore.getState().sessions[0].messages;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].role).toBe("user");
     expect(ChatControllerPool.isCancelled(session.id, placeholder.id)).toBe(
       false,
     );

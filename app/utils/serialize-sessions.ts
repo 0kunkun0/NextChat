@@ -36,6 +36,7 @@ export function createSessionJsonCache(): SessionJsonCache {
 export function serializeWithSessionCache(
   value: unknown,
   cache: SessionJsonCache,
+  maxChars: number = SESSION_CACHE_MAX_CHARS,
 ): string | null {
   if (!value || typeof value !== "object") return null;
 
@@ -49,7 +50,7 @@ export function serializeWithSessionCache(
   }
 
   // 缓存太大：清掉重来（宁可多算一次，也不要在手机上多占内存）
-  if (cache.chars > SESSION_CACHE_MAX_CHARS) {
+  if (cache.chars > maxChars) {
     cache.entries = new WeakMap();
     cache.chars = 0;
   }

@@ -104,8 +104,16 @@ class IndexedDBStorage implements StateStorage {
      * 长对话时一次落盘就是几 MB：而 store 里有些更新只是 `lastUpdateTime`
      * 之类的变化，序列化结果可能完全一样 —— 没必要再走一次 IndexedDB。
      */
-    if (this.lastWritten.get(name) === value) return;
-    this.lastWritten.set(name, value);
+    /**
+     * 低占用模式（iOS 15 上 JS 堆预算约 200MB）下不长期持有几 MB 的上一份
+     * 字符串：lastWritten 只为去重存在，常驻一份完整聊天 JSON 太贵。
+     */
+    if (this.immediate && value.length > 1024 * 1024) {
+      this.lastWritten.delete(name);
+    } else {
+      if (this.lastWritten.get(name) === value) return;
+      this.lastWritten.set(name, value);
+    }
 
     const fallback = (error: unknown) => {
       console.warn(

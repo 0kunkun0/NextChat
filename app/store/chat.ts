@@ -20,6 +20,10 @@ import { collectUploadedAttachments } from "../utils/attachment-rules";
 import { cloneSessionAsCopy } from "../utils/session-clone";
 import { shrinkSessionVariants } from "../utils/variants-shrink";
 import { createThrottledFlush } from "../utils/throttle-flush";
+import {
+  beginStreamingPersistence,
+  endStreamingPersistence,
+} from "../utils/persist-storage";
 import type { TokenUsage } from "../utils/token-usage";
 import {
   DEFAULT_INPUT_TEMPLATE,
@@ -914,6 +918,7 @@ export const useChatStore = createPersistStore(
          * 生成结束/出错时用 flushNow() 立即提交，内容不会丢。
          */
         const streamingFlush = createThrottledFlush(flush, 100);
+        beginStreamingPersistence();
 
         // 同一次请求只处理一次错误：
         // provider 可能先回调 onError，再让 chat() 的 promise 也 reject。
@@ -939,6 +944,7 @@ export const useChatStore = createPersistStore(
             streamingFlush.dispose();
             // 交给调用方收尾（比如重新生成时把空候选删掉）
             options.onError?.(error, true);
+            endStreamingPersistence();
             ChatControllerPool.remove(session.id, trackingId);
             return;
           }
@@ -955,6 +961,7 @@ export const useChatStore = createPersistStore(
           // 出错也要把最后的内容提交出去（并停掉节流器）
           streamingFlush.flushNow();
           streamingFlush.dispose();
+          endStreamingPersistence();
           ChatControllerPool.remove(session.id, trackingId);
 
           console.error("[Chat] failed ", error);
@@ -993,6 +1000,7 @@ export const useChatStore = createPersistStore(
               streamingFlush.dispose();
               ChatControllerPool.remove(session.id, trackingId);
               options.onFinishMessage?.(botMessage);
+              endStreamingPersistence();
             },
             /**
              * token 用量：服务端在结束块里给的统计。
@@ -1795,8 +1803,17 @@ export const useChatStore = createPersistStore(
         const sessions = get().sessions;
         const index = sessions.findIndex((s) => s.id === targetSession.id);
         if (index < 0) return;
-        updater(sessions[index]);
-        set(() => ({ sessions }));
+        /**
+         * 必须换掉会话对象引用，不能原地改 sessions[index]：
+         * serializeWithSessionCache 按会话对象引用缓存 JSON，原地改会让
+         * 当前会话一直命中旧快照 —— 新对话生成的内容既不落盘，缓存也失效。
+         * 这里只浅拷一个会话对象 + 一个 sessions 数组，成本很低。
+         */
+        const nextSession = { ...sessions[index] };
+        updater(nextSession);
+        const nextSessions = sessions.slice();
+        nextSessions[index] = nextSession;
+        set(() => ({ sessions: nextSessions }));
       },
 
       /**

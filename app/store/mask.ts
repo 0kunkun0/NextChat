@@ -60,8 +60,9 @@ export const useMaskStore = createPersistStore(
         builtin: false,
       };
 
-      set(() => ({ masks }));
-      get().markUpdate();
+      // 合并成一次 set：小 store 是「每次 set 立即序列化落盘」，
+      // 两次 set 会让编辑预设提示词时的写盘和序列化翻倍
+      set(() => ({ masks, lastUpdateTime: Date.now() }));
 
       return masks[id];
     },
@@ -72,14 +73,12 @@ export const useMaskStore = createPersistStore(
       const updateMask = { ...mask };
       updater(updateMask);
       masks[id] = updateMask;
-      set(() => ({ masks }));
-      get().markUpdate();
+      set(() => ({ masks, lastUpdateTime: Date.now() }));
     },
     delete(id: string) {
       const masks = get().masks;
       delete masks[id];
-      set(() => ({ masks }));
-      get().markUpdate();
+      set(() => ({ masks, lastUpdateTime: Date.now() }));
     },
 
     get(id?: string) {
