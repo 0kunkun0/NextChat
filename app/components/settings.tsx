@@ -1162,7 +1162,10 @@ function SyncItems() {
           extraIndex: bundle ? { enc: bundle.params } : undefined,
           // 草稿本地优先：把本地草稿作为 extraStore 推上去，覆盖云端草稿
           extraStores: {
-            [DRAFT_SYNC_KEY]: await prepareDraftStore(bundle, exportDraftJson()),
+            [DRAFT_SYNC_KEY]: await prepareDraftStore(
+              bundle,
+              exportDraftJson(),
+            ),
           },
         },
       );
@@ -3296,23 +3299,6 @@ export function Settings() {
                 updateConfig(
                   (config) =>
                     (config.showSidebarMask = e.currentTarget.checked),
-                )
-              }
-            ></input>
-          </ListItem>
-
-          {/* iPad 台前调度：系统会在窗口左上角画红绿灯按钮，挡住展开侧边栏 */}
-          <ListItem
-            title={Locale.Settings.IpadWindowed.Title}
-            subTitle={Locale.Settings.IpadWindowed.SubTitle}
-          >
-            <input
-              aria-label={Locale.Settings.IpadWindowed.Title}
-              type="checkbox"
-              checked={!!config.ipadWindowedUi}
-              onChange={(e) =>
-                updateConfig(
-                  (config) => (config.ipadWindowedUi = e.currentTarget.checked),
                 )
               }
             ></input>

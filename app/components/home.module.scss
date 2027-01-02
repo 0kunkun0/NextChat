@@ -499,8 +499,3 @@
     background-color: var(--sidebar-hover-color);
   }
 }
-
-/* iPad 台前调度：红绿灯画在窗口左上角，侧边栏标题往下让 */
-:global(body.ipad-windowed) .sidebar-header {
-  padding-top: 52px;
-}

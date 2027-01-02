@@ -8,7 +8,7 @@ import styles from "./home.module.scss";
 import BotIcon from "../icons/bot.svg";
 import LoadingIcon from "../icons/three-dots.svg";
 
-import { getCSSVar, isIpadWindowed, useMobileScreen } from "../utils";
+import { getCSSVar, useMobileScreen } from "../utils";
 
 import dynamic from "next/dynamic";
 import {
@@ -255,26 +255,6 @@ function Screen() {
   useEffect(() => {
     if (isMobileScreen) useLayoutStore.getState().setSidebarOpen(false);
   }, [location.pathname, isMobileScreen]);
-
-  /**
-   * iPad 台前调度 / 分屏：系统会在窗口左上角画「红绿灯」按钮，盖住网页内容。
-   * 打个 body class，让 CSS 给这块系统区域留位置（标题右移、按钮挪到红绿灯右边）。
-   */
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const apply = () => {
-      document.body.classList.toggle(
-        "ipad-windowed",
-        isIpadWindowed() || !!useAppConfig.getState().ipadWindowedUi,
-      );
-    };
-    apply();
-    window.addEventListener("resize", apply);
-    return () => {
-      window.removeEventListener("resize", apply);
-      document.body.classList.remove("ipad-windowed");
-    };
-  }, [config.ipadWindowedUi]);
 
   if (isArtifact) {
     return (
