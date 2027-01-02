@@ -1032,7 +1032,7 @@ export function ChatActions(props: {
     if (isUnavailableModel && models.length > 0) {
       // show next model to default model if exist
       let nextModel = models.find((model) => model.isDefault) || models[0];
-      chatStore.updateTargetSession(session, (session) => {
+      useChatStore.getState().updateTargetSession(session, (session) => {
         session.mask.modelConfig.model = nextModel.name;
         session.mask.modelConfig.providerName = nextModel?.provider
           ?.providerName as ServiceProvider;
@@ -1043,7 +1043,10 @@ export function ChatActions(props: {
           : nextModel.name,
       );
     }
-  }, [chatStore, currentModel, models, session]);
+    // 依赖 session.id 而非 session / 整个 chatStore：后者每次 set 都会换新引用，
+    // 与 updateTargetSession 组合会形成 React #185 更新死循环
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentModel, models, session.id]);
 
   return (
     <div className={styles["chat-input-actions"]}>
@@ -2114,8 +2117,22 @@ function _Chat() {
   };
 
   useEffect(() => {
+    /**
+     * 进入会话时修复上次的残留状态 + 同步全局模型配置。
+     *
+     * 依赖必须是 session.id 而不是 session 对象：updateTargetSession 会换掉
+     * 会话对象引用（为了让会话级 JSON 缓存失效），如果依赖 session 又无条件
+     * 调用 updateTargetSession，就会「effect → 新 session → effect」无限循环，
+     * 触发 React #185（Maximum update depth exceeded）。
+     */
+    const stopTiming = Date.now() - REQUEST_TIMEOUT_MS;
+    const needsRepair = session.messages.some((m) => {
+      if (!m.isError && new Date(m.date).getTime() >= stopTiming) return false;
+      return m.streaming || m.content.length === 0;
+    });
+    if (!needsRepair && !session.mask.syncGlobalConfig) return;
+
     chatStore.updateTargetSession(session, (session) => {
-      const stopTiming = Date.now() - REQUEST_TIMEOUT_MS;
       session.messages.forEach((m) => {
         // check if should stop all stale messages
         if (m.isError || new Date(m.date).getTime() < stopTiming) {
@@ -2140,7 +2157,7 @@ function _Chat() {
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
+  }, [session.id]);
 
   // check if should send message
   const onInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

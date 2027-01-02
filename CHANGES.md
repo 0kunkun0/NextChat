@@ -164,7 +164,7 @@ test/                    Jest 测试（127 套 / 837 条）
 
 ## 11. 性能相关（做过的事）
 
-- **持久化**：`persist-storage` 把序列化推迟到合并窗口结束；聊天 store 用**会话级 JSON 缓存**（只重新序列化变化的会话）；内容没变不写盘；页面隐藏时 flush。`updateTargetSession` 换掉会话对象引用，避免原地改让缓存命中旧快照（新对话内容不落盘）。
+- **持久化**：`persist-storage` 把序列化推迟到合并窗口结束；聊天 store 用**会话级 JSON 缓存**（只重新序列化变化的会话）；内容没变不写盘；页面隐藏时 flush。`updateTargetSession` 换掉会话对象引用，避免原地改让缓存命中旧快照（新对话内容不落盘）；对应地把 `chat.tsx` 里两个会调用它的 effect 依赖从 `session` / 整个 `chatStore` 改为 `session.id`，否则「effect → 新 session 引用 → effect」形成更新死循环（React #185）。
 - **渲染**：消息窗口化、markdown 缓存/节流、流式更新合并、插件懒加载。
 - **网络**：SSE 轻量探测（见 §7）、未读用 `probe`、用户库 3 秒读缓存、实时附件按需取。
 - **低内存模式**：更小的渲染窗口、立即落盘（宁可多写也不要丢消息）；但**流式生成期间**改为 1.5s 合并落盘（结束/出错立刻 flush），且会话 JSON 缓存上限降到 2MB、`lastWritten` 不再常驻 MB 级字符串——否则每 100ms 全量序列化会在 200MB JS 堆预算的 iOS 15 上直接 OOM（表现为「新对话生成长对话就 OOM、老对话再长也不 OOM」）。
